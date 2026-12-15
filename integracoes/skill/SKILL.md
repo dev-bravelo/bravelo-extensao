@@ -332,7 +332,8 @@ Somam às do [texto oficial](#operar-texto-oficial-060); havendo diferença, val
 - **Login, captcha e código ficam com o usuário.** Use `bsk request-help` com o pedido em português (por exemplo,
   `--prompt "Entre na sua conta e clique em Concluir aqui"`); nunca digite senha nem contorne bloqueio.
 - **`evaluate`, `upload` e `download`** rodam com a sessão logada e acessam arquivos da máquina: só quando a tarefa pedir
-  e o usuário tiver pedido aquilo; diga o caminho antes.
+  e o usuário tiver pedido aquilo; diga o caminho antes. Se o `upload` responder "Allow access to file URLs", peça ao
+  usuário para abrir `chrome://extensions`, Detalhes da extensão, e ligar **Permitir acesso aos URLs do arquivo**.
 - **Feche o que abriu.** `bsk session stop <id>` no fim, também depois de erro, salvo pedido para deixar aberto. Não
   reinicie o serviço com sessão de outro agente ativa (`bsk status`).
 - **Prova.** Só dê uma ação como feita depois que a ferramenta confirmar e uma leitura nova mostrar o resultado.

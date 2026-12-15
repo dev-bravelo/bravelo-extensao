@@ -1,4 +1,5 @@
 import { type FrameNodeHandle, isStaleFrameHandleError } from "@/browser-driver/frame-handles";
+import { humanPath, humanTiming, moveHumanly } from "@/browser-driver/human-input";
 import type { SessionManager } from "@/session-manager/manager";
 import type { DragParams, DragPoint, DragResult, DragTarget, RpcError } from "@/transport/types";
 import { withClickOverlay } from "./click-overlay";
@@ -215,11 +216,24 @@ export async function handleDrag(
               start,
               { ...inputDeps, cdp },
               async (verifyOverlay): Promise<DragResult | RpcError> => {
-                await cdp.send(tab.tabId, "Input.dispatchMouseEvent", {
-                  type: "mouseMoved",
-                  ...start,
-                  modifiers,
-                });
+                const human = deps.human;
+                if (human) {
+                  await moveHumanly(
+                    human,
+                    tab.tabId,
+                    start,
+                    (p) => cdp.send(tab.tabId, "Input.dispatchMouseEvent", p),
+                    { modifiers },
+                    deps.signal,
+                  );
+                  await human.sleep(humanTiming.preClickMs(human.rng), deps.signal);
+                } else {
+                  await cdp.send(tab.tabId, "Input.dispatchMouseEvent", {
+                    type: "mouseMoved",
+                    ...start,
+                    modifiers,
+                  });
+                }
                 const blocked = await verifyOverlay();
                 if (blocked) return blocked;
                 const group = `drag-hit-${crypto.randomUUID()}`;
@@ -287,6 +301,7 @@ export async function handleDrag(
                   clickCount: 1,
                 });
                 if (clickMoveClick) {
+                  if (human) await human.sleep(humanTiming.pressMs(human.rng), deps.signal);
                   await cdp.send(tab.tabId, "Input.dispatchMouseEvent", {
                     type: "mouseReleased",
                     ...start,
@@ -321,19 +336,35 @@ export async function handleDrag(
                   }
                   check();
                 };
-                await pause(params.hold_ms ?? 0);
+                await pause(params.hold_ms ?? (human ? humanTiming.pressMs(human.rng) : 0));
                 const moveButton = clickMoveClick ? "none" : button;
                 const moveButtons = clickMoveClick ? 0 : buttons;
                 const duration = params.duration_ms ?? 500;
-                const steps = Math.max(2, Math.ceil(duration / 16));
+                // Navegador Real: a hand follows a curve and eases in and out, inside the visible page.
+                const path = human ? humanPath(start, end, human.rng) : undefined;
+                const steps = path?.length ?? Math.max(2, Math.ceil(duration / 16));
                 const started = Date.now();
                 for (let step = 1; step <= steps; step++) {
+                  // Each move is acknowledged after a frame. Skip points already overdue, so a slow or
+                  // minimized window shortens the path instead of outliving the command.
+                  if (
+                    path &&
+                    step > 1 &&
+                    step < steps &&
+                    Date.now() > started + (duration * (step + 1)) / steps
+                  )
+                    continue;
                   await pause(started + (duration * step) / steps - Date.now());
                   const ratio = step / steps;
+                  const at = path?.[step - 1];
                   await cdp.send(tab.tabId, "Input.dispatchMouseEvent", {
                     type: "mouseMoved",
-                    x: start.x + (end.x - start.x) * ratio,
-                    y: start.y + (end.y - start.y) * ratio,
+                    x: at
+                      ? Math.min(Math.max(at.x, 0), viewport.width - 1)
+                      : start.x + (end.x - start.x) * ratio,
+                    y: at
+                      ? Math.min(Math.max(at.y, 0), viewport.height - 1)
+                      : start.y + (end.y - start.y) * ratio,
                     button: moveButton,
                     buttons: moveButtons,
                     modifiers,
@@ -347,6 +378,10 @@ export async function handleDrag(
                   buttons: moveButtons,
                   modifiers,
                 });
+                if (human) {
+                  human.pointer.set(tab.tabId, { ...end });
+                  await pause(humanTiming.preClickMs(human.rng));
+                }
                 if (clickMoveClick && target) {
                   // The first click/preview may move, replace, disable or cover the
                   // destination. Never retarget or click stale coordinates silently.
@@ -413,6 +448,7 @@ export async function handleDrag(
                     modifiers,
                     clickCount: 1,
                   });
+                  if (human) await pause(humanTiming.pressMs(human.rng));
                 }
                 await cdp.send(tab.tabId, "Input.dispatchMouseEvent", {
                   type: "mouseReleased",
@@ -429,7 +465,8 @@ export async function handleDrag(
                 });
               },
               true,
-              (params.hold_ms ?? 0) + (params.duration_ms ?? 500) + 1_000,
+              // Navegador Real: human pauses around the two presses take up to half a second more.
+              (params.hold_ms ?? 0) + (params.duration_ms ?? 500) + (deps.human ? 1_500 : 1_000),
             );
           },
         );

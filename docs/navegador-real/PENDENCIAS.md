@@ -5,8 +5,9 @@ Brave; no Windows, o Chrome for Testing 158.
 
 | Item | macOS | Windows |
 |---|---|---|
-| Extensão 1.0.0 (marca, popup, cartão na página) | provada em navegador isolado; falta num perfil do dia a dia | não rodou |
+| Extensão 1.1.0 (base 0.7.0) com o `bsk` 0.6.0 | provada em navegador isolado; falta num perfil do dia a dia | não rodou |
 | Gestos humanos (mouse, teclas, rolagem) | medidos em 08/12/2026 com a 0.6.0 | medidos em 06/12/2026 com a 0.6.0; tarefa de cerca de 2 h num painel real, sem bloqueio |
+| Gestos no envio de arquivo, nas teclas soltas e no arrastar | medidos em navegador isolado em 15/12/2026 | não rodou |
 | Skill: `preparar`, `abrir`, `acao`, `pausa` | provados em 08/12/2026 | provados em 08/12/2026 |
 | Skill: `login` | provado em 04/12/2026 | não rodou |
 | Skill: `instalar-extensao` | provado em 08/12/2026 | não rodou |
@@ -20,12 +21,34 @@ Brave; no Windows, o Chrome for Testing 158.
 - O MCP dentro de cada agente (Claude Code, Codex, Antigravity, Cursor, Claude Desktop): protocolo e configuração foram
   testados, mas nenhum deles rodou uma tarefa no Chrome do dia a dia. Para provar:
   `node scripts/conectar-agentes.mjs --<agente>`, conversa nova e uma tarefa leve.
-- Upload, download e escolha em lista pelo MCP: passam direto ao `bsk`, sem prova.
+- Download e escolha em lista pelo MCP: passam direto ao `bsk`, sem prova. O envio de foto foi provado pelo MCP, numa
+  página de teste.
 
 Para provar no Windows: `node --test` nos arquivos `integracoes/mcp/*.test.mjs` e, depois, os itens da tabela.
 
 ## Base BrowserSkill 0.7.0
 
-A Tencent publicou a 0.7.0 em 14/12/2026, com leitura mais rápida e compacta e consertos. Ela **não** está aqui: a base é
-a 0.6.0. A junção simulada em 15/12/2026 deu conflito em `controller.ts`, `background.ts`, `dispatcher.ts`,
-`interaction.ts`, `form-capture.ts` e `wxt.config.ts`, e é um trabalho próprio.
+Junção de 15/12/2026. Cada novidade passou por duas perguntas: melhora o trabalho do agente? Mantém os gestos de pessoa?
+
+| Novidade | Decisão | Por quê |
+|---|---|---|
+| Preencher editor de texto rico (legenda, comentário) pelo caminho do próprio editor | entrou | antes o texto mudava na tela e o editor guardava o antigo; some também um evento falso que a página via |
+| Editor com palavra em negrito continua sendo um campo | entrou | virava uma porção de botões, e o agente não achava onde escrever |
+| Clique tolera o botão que se mexe até 8 px com o mouse em cima | entrou | o nosso mouse chega devagar, então a animação acontece sempre; antes o clique podia ser recusado |
+| Menu que só aparece com o mouse em cima volta à leitura | entrou | a leitura dizia "nada mudou" |
+| Shift com tecla digita o caractere certo | entrou | `Shift+a` saía `a` |
+| Leitura da página em paralelo e sem esperas repetidas | entrou | mais rápida, sem tocar na página |
+| Tabela desenhada em duas partes (cabeçalho e corpo) lida como uma | entrou | comum em painel de loja |
+| Código, cartão ou senha nova não aparece no nome da célula | entrou | vazava para o texto que o agente lê |
+| Navegação e página pesada com prazo, sem travar a tarefa | entrou | quadro escondido travado segurava tudo |
+| Aba que a pessoa abre na janela do agente fica lá, e o agente não mexe nela | entrou | antes era levada para outra janela |
+| Aviso claro quando falta a chave de acesso a arquivos | adaptado | o nosso MCP diz ao agente o que pedir e não repete à toa |
+| Página que estoura o prazo deixa de contar como aberta | adaptado | o conserto deles fica no `bsk` 0.7.0; o nosso MCP agora confere por conta própria |
+| Envio de arquivo, tecla solta e arrastar | adaptado | na base são instantâneos e em linha reta; aqui ganharam o ritmo de pessoa |
+| Leitura compacta (`compact`) | fora | o nosso MCP já devolve só o que mudou |
+| Clique sem esperar aba nova (`no_popup_tracking`) | fora | economiza cerca de 100 ms e perde a aba que o clique abriu |
+| Firefox | fora | sem o modo especial dele, clique e tecla são eventos falsos, que a página reconhece |
+| Skill da Tencent | fora | não trata de gestos de pessoa; segue a nossa |
+
+O `bsk` 0.7.0 existe e não foi testado aqui. O 0.6.0 funciona com esta extensão e segue recomendado. O que o 0.7.0 traria
+no Chrome: fila para tarefas pesadas ao mesmo tempo e registro mais seguro das ações enviadas.

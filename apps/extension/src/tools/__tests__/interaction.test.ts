@@ -4,6 +4,7 @@ import {
   StaleFrameHandleError,
   toFrameDocumentHandle,
 } from "@/browser-driver/frame-handles";
+import { createHumanInput, type HumanInput } from "@/browser-driver/human-input";
 import { pointerTargetValidator } from "@/cooperation/pointer-target";
 import {
   INPUT_PASSTHROUGH,
@@ -2296,6 +2297,31 @@ describe("handlePress", () => {
     );
     expect(res).toMatchObject({ code: "not_found", data: { reason: "ref_not_found" } });
     expect(fake.cdp.send).not.toHaveBeenCalled();
+  });
+
+  it("keeps a loose key down for a human time unless the caller sets the hold (Navegador Real)", async () => {
+    const heldFor = async (human: HumanInput | undefined, hold_ms?: number) => {
+      const sm = new SessionManager({ agentWindow: fakeAgentWindow([100]) });
+      await sm.start("aa11");
+      const at: Record<string, number> = {};
+      const fake = makeFakeCdp({
+        "Input.dispatchKeyEvent": (params) => {
+          at[(params as { type: string }).type] = performance.now();
+          return {};
+        },
+      });
+      expectPressOk(
+        await handlePress(
+          sm,
+          { session_id: "aa11", key: "Escape", ...(hold_ms === undefined ? {} : { hold_ms }) },
+          { cdp: fake.cdp, tabsApi: fake.tabsApi, human },
+        ),
+      );
+      return at.keyUp! - at.rawKeyDown!;
+    };
+    expect(await heldFor(createHumanInput())).toBeGreaterThanOrEqual(30);
+    expect(await heldFor(createHumanInput(), 0)).toBeLessThan(30);
+    expect(await heldFor(undefined)).toBeLessThan(30);
   });
 
   it("dispatches rawKeyDown + char + keyUp for a printable letter", async () => {

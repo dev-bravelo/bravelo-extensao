@@ -16,6 +16,9 @@ você já entrou. Vale para Windows e macOS.
    e) Confira: aparece "Bravelo", com o ID imjcggnmmnfpfadmifaabjbolbhokbaj.
    f) No ícone de quebra-cabeça do Chrome, fixe o Bravelo na barra.
 
+   Vai pedir para o agente publicar foto ou enviar arquivo? Clique em "Detalhes" no cartão do Bravelo e ligue
+   "Permitir acesso aos URLs do arquivo". Sem isso, o Chrome não deixa a extensão ler o arquivo.
+
    Usa mais de um perfil do Chrome? Repita este passo em cada um, com a mesma pasta.
    Tem a extensão BrowserSkill? Desative-a: as duas juntas disputam as mesmas guias.
 

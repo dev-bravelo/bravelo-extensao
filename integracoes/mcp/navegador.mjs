@@ -547,7 +547,12 @@ export class Navegador {
     j.vivas.clear();
     j.trocas = new Map();
     try {
-      await this.executar(j, "bsk_page", { action: "navigate", url, ...extra });
+      const { dados } = await this.executar(j, "bsk_page", { action: "navigate", url, ...extra });
+      // O `bsk` responde sucesso quando o prazo da navegação acaba: só este campo conta.
+      if (dados?.reached === "timeout") {
+        j.erro = dados.error_text || "the page took too long to load";
+        return j.erro;
+      }
     } catch (e) {
       if (!(e instanceof BskErro) || !e.enviada || janelaSumiu(e)) throw e;
       j.erro = e.message;
@@ -864,7 +869,11 @@ export class Navegador {
           if (
             tentativa < 4 &&
             Date.now() < fim &&
-            (sumiu || (e instanceof BskErro && !e.enviada && e.motivo !== "precondition_failed"))
+            (sumiu ||
+              (e instanceof BskErro &&
+                !e.enviada &&
+                !e.permanente &&
+                e.motivo !== "precondition_failed"))
           ) {
             await espera(250 * tentativa);
             await this.sincronizar(j);
@@ -1056,7 +1065,7 @@ export function servir(nav = new Navegador(), entrada = process.stdin, saida = p
           ? m.params.protocolVersion
           : PROTOCOLOS[0],
         capabilities: { tools: {} },
-        serverInfo: { name: "navegador-real", version: "1.0.0" },
+        serverInfo: { name: "navegador-real", version: "1.1.0" },
         instructions: INSTRUCTIONS,
       };
     if (m.method === "ping") return {};

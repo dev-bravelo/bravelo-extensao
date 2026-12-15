@@ -500,7 +500,7 @@ export function DebugApp() {
               <time>{new Date(run.started_at).toLocaleString()}</time>
               <span className="font-mono">{run.id}</span>
               {run.environment?.extension_version && (
-                <span>BrowserSkill {run.environment.extension_version}</span>
+                <span>Bravelo {run.environment.extension_version}</span>
               )}
               {run.saved_at && <span>{t("debug.savedAt", { time: clock(run.saved_at) })}</span>}
               {run.stop_reason && (

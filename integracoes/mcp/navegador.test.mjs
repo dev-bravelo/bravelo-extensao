@@ -338,3 +338,34 @@ test("página que não abriu diz o motivo e a próxima abertura troca a janela n
   );
   assert.equal(acoes[1].browser, "Loja A");
 });
+
+test("navegação que estoura o prazo: avisa se a tela ficou vazia, segue se já dá para ler", async () => {
+  for (const [pagina, espera] of [
+    ["", /the page did not open: the page took too long to load/],
+    ['    @e7 button "Editar"\n    @e8 button "Salvar"', /^(?![\s\S]*did not open)[\s\S]*Editar/],
+  ]) {
+    const { nav } = ensaio([pagina], (a) =>
+      a.action === "navigate" ? { reached: "timeout" } : {},
+    );
+    nav.livre = async () => {};
+    nav.assentar = async (j) => nav.sincronizar(j);
+    assert.match(await nav.browser_open({ url: "exemplo.com" }), espera);
+  }
+});
+
+test("chave de acesso a arquivos desligada: explica o que pedir à pessoa e não repete", async () => {
+  let envios = 0;
+  const { nav } = ensaio(['    @e7 button "Enviar foto"'], () => {
+    envios++;
+    throw falha(
+      "cdp_failed",
+      "Enable Bravelo's 'Allow access to file URLs' permission in the browser extension settings before uploading",
+      semEfeito,
+    );
+  });
+  const r = await nav.browser_act({
+    steps: [{ action: "upload", target: "Enviar foto", files: ["/tmp/foto.png"] }],
+  });
+  assert.equal(envios, 1);
+  assert.match(r, /chrome:\/\/extensions[\s\S]*Permitir acesso aos URLs do arquivo/);
+});

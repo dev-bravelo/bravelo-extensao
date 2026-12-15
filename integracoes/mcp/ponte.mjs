@@ -29,6 +29,12 @@ export class BskErro extends Error {
     super(d.message ?? texto);
     this.codigo = d.code;
     this.motivo = d.data?.reason;
+    // O Chrome não deixa a extensão ler arquivos do computador: só a pessoa liga a chave, repetir não adianta.
+    if (/access to file URLs/i.test(this.message)) {
+      this.permanente = true;
+      this.message =
+        "Chrome does not let the extension read local files, so nothing was sent. Ask the user to open chrome://extensions, Bravelo, Details, and turn on 'Allow access to file URLs' (Portuguese: 'Permitir acesso aos URLs do arquivo'), then try again.";
+    }
     // Sem informação, presume o pior: a ação pode ter sido enviada.
     this.enviada =
       d.data?.press_sent === false

@@ -53,6 +53,9 @@ export function launch({
     "--no-default-browser-check",
     `--window-size=${windowSize}`,
   ];
+  // Sem janela por padrão: a bancada não pode pular na tela de quem está usando o computador.
+  // NR_COM_JANELA=1 mostra a janela, para conferir a olho.
+  if (process.env.NR_COM_JANELA !== "1") flags.push("--headless=new");
   if (extension) {
     const ext = path.resolve(extension);
     if (!fs.existsSync(path.join(ext, "manifest.json")))

@@ -5,7 +5,7 @@ Skill do Bravelo (`browser-skill`) montada em 2026-12-04 sobre a skill oficial d
 
 | | |
 | --- | --- |
-| Versão | CLI, serviço e extensão 0.6.0, protocolo 2.0 |
+| Versão | CLI, serviço e texto oficial 0.6.0, protocolo 2.0; a extensão Bravelo 1.1.0 usa a base 0.7.0 (protocolo 2.1), que aceita o `bsk` 0.6.0 |
 | Tag | `cli-v0.6.0`, commit `84e3a245ad27e0482ec2763d623ac6e0fd885f92` |
 | Pasta de origem | `crates/bsk-cli/skill/` |
 | Cópia sem alteração | `references/` inteira e, no `SKILL.md`, as seções Safety, Workflow e References |
