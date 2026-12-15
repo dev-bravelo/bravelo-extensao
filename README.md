@@ -19,8 +19,11 @@ A extensão ainda não está na loja do Chrome: ela é carregada de uma pasta, n
 
 Baixe `bravelo-extensao-<versão>.zip` em
 [Releases](https://github.com/dev-bravelo/bravelo-extensao/releases/latest), descompacte e leve a pasta
-`bravelo-extensao` para um lugar fixo, como Documentos. O Chrome usa a extensão direto dessa pasta: se ela for movida ou
-apagada, a extensão para.
+`bravelo-extensao` para um lugar fixo. O Chrome usa a extensão direto dessa pasta: se ela for movida ou apagada, a
+extensão para.
+
+- **macOS:** Documentos serve.
+- **Windows:** use `%USERPROFILE%\Bravelo`. Evite Documentos e Área de Trabalho: o OneDrive pode mexer nos arquivos.
 
 ### 2. Carregue no Chrome
 
@@ -28,6 +31,7 @@ apagada, a extensão para.
 2. Ligue **Modo do desenvolvedor**, no canto superior direito.
 3. Clique em **Carregar sem compactação** e escolha a pasta `bravelo-extensao`.
 4. Confira: aparece **Bravelo**, com o ID `imjcggnmmnfpfadmifaabjbolbhokbaj`.
+5. Vai pedir para o agente enviar foto ou arquivo? Em **Detalhes**, ligue **Permitir acesso aos URLs do arquivo**.
 
 Tem a extensão BrowserSkill? Desative-a: as duas juntas disputam as mesmas guias. Usa mais de um perfil do Chrome?
 Repita em cada um, com a mesma pasta.
@@ -36,25 +40,51 @@ Repita em cada um, com a mesma pasta.
 
 É o programa oficial da Tencent, sem alteração nossa.
 
-macOS, no Terminal:
+#### macOS
+
+No Terminal:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Tencent/BrowserSkill/cli-v0.6.0/install.sh | BSK_VERSION=0.6.0 sh
 ```
 
-Windows, no PowerShell:
+Feche e abra o Terminal e rode `bsk daemon start`.
+
+#### Windows
+
+No PowerShell do próprio Windows (não no WSL), instale o programa:
 
 ```powershell
 $env:BSK_VERSION="0.6.0"; irm https://raw.githubusercontent.com/Tencent/BrowserSkill/cli-v0.6.0/install.ps1 | iex
 ```
 
-Feche e abra o terminal, rode `bsk daemon start` e clique no ícone do Bravelo: deve aparecer **Conectado**.
+Depois, crie a tarefa que deixa o `bsk` ligado sempre que você entra no Windows. Mantenha o nome da tarefa: é por ele
+que o agente religa o serviço quando ele para.
+
+```powershell
+$exe = "$HOME\.local\bin\bsk.exe"
+$a = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -Command `"& '$exe' daemon start --foreground`""
+$t = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+Register-ScheduledTask -TaskName "BrowserSkill - Daemon" -Action $a -Trigger $t -Settings $s
+Start-ScheduledTask -TaskName "BrowserSkill - Daemon"
+```
+
+Não troque a tarefa por `bsk daemon start` no terminal de um agente: ali o Windows pode recusar, e o serviço não voltaria
+depois de reiniciar o computador. Esta tarefa ainda não foi testada num Windows real; se algo falhar, abra uma
+[issue](https://github.com/dev-bravelo/bravelo-extensao/issues) com o comando e o erro.
+
+#### Confira
+
+Clique no ícone do Bravelo: deve aparecer **Conectado**. No terminal, `bsk status` mostra o navegador.
 
 ### 4. Ligue o seu agente
 
 Precisa do [Node](https://nodejs.org) 22 ou mais novo e do [Git](https://git-scm.com). No macOS, precisa também do
-`python3`, que vem com as ferramentas de linha de comando da Apple (`xcode-select --install`). Os comandos são os mesmos
-nos dois sistemas:
+`python3`, que vem com as ferramentas de linha de comando da Apple (`xcode-select --install`). No Windows, o que faltar
+se instala com `winget install OpenJS.NodeJS.LTS` e `winget install Git.Git`; abra um terminal novo depois.
+
+Rode na sua pasta de usuário (`cd ~`), não em Documentos. Os comandos são os mesmos nos dois sistemas:
 
 ```text
 git clone https://github.com/dev-bravelo/bravelo-extensao.git
@@ -79,7 +109,9 @@ agente, rode `git pull` na pasta do repositório.
 
 | O que aparece | O que fazer |
 |---|---|
-| Popup "Desconectado" | `bsk status`; se o serviço estiver parado, `bsk daemon start` |
+| Popup "Desconectado" | `bsk status`; se o serviço estiver parado, no macOS `bsk daemon start`, no Windows `Start-ScheduledTask -TaskName "BrowserSkill - Daemon"` |
+| Windows: `cannot start an independent Windows daemon` | crie a tarefa agendada do [passo 3](#windows) |
+| Windows: "Acesso negado" ao criar a tarefa | rode os mesmos comandos num PowerShell aberto como administrador |
 | `bsk` não encontrado | feche e abra o terminal; o programa fica em `~/.local/bin` |
 | O Chrome sugere desativar extensões do modo do desenvolvedor | mantenha a extensão ligada |
 | O agente não consegue enviar foto ou arquivo | em `chrome://extensions`, abra **Detalhes** do Bravelo e ligue **Permitir acesso aos URLs do arquivo** |
