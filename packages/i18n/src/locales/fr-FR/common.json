@@ -1,6 +1,6 @@
 {
   "app": {
-    "name": "browser-skill",
+    "name": "Bravelo",
     "description": "Pilotez votre navigateur déjà connecté depuis des agents IA via le CLI bsk"
   }
 }

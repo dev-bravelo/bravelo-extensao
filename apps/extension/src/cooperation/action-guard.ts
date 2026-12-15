@@ -8,6 +8,8 @@ import {
   NativeInputClockError,
   type NativeInputTimestamp,
 } from "@/browser-driver/native-input-clock";
+import { interactionPreferences } from "@/lib/interaction-preferences";
+import { diag, round } from "@/lib/nr-diag";
 import { type CdpRunner, delegateCdpRunner } from "@/tools/shared";
 import type { InputExpectation } from "./types";
 
@@ -25,6 +27,11 @@ interface ActionGuard {
   detach?: CdpRunner["detach"];
   /** User-supplied evaluate is opaque; internal readiness probes remain read-only. */
   scriptedEffect?: boolean;
+  /**
+   * Keep the persistent background-execution lease (page stays visible and focused). Defaults to the
+   * `keepPageVisible` interaction preference; upstream always stripped it.
+   */
+  keepBackgroundExecution?: boolean;
 }
 
 const STRIPPED_BACKGROUND_EXECUTION_KEYS = new Set<PropertyKey>([
@@ -32,6 +39,12 @@ const STRIPPED_BACKGROUND_EXECUTION_KEYS = new Set<PropertyKey>([
   "ownsBackgroundExecution",
   "restoreBackgroundExecution",
 ]);
+const NO_STRIPPED_KEYS = new Set<PropertyKey>();
+
+function strippedKeys(options: ActionGuard): Set<PropertyKey> {
+  const keep = options.keepBackgroundExecution ?? interactionPreferences.get().keepPageVisible;
+  return keep ? NO_STRIPPED_KEYS : STRIPPED_BACKGROUND_EXECUTION_KEYS;
+}
 
 const BOUND_EMULATION_METHODS = new Set<PropertyKey>([
   "setDeviceMetricsOverride",
@@ -73,6 +86,7 @@ export function isInternalActionStep(
 /** Request-scoped input leases and a final fence at native dispatch. */
 export function guardedRunner<T extends CdpRunner>(cdp: T, options: ActionGuard = {}): T {
   const { prepare, dispatch, verifyPointerTarget, beginDomMutation, detach } = options;
+  const omit = strippedKeys(options);
   const leases = new Map<string, string | undefined>();
   const attachments = new Map<number, string | undefined>();
   const cleanupSendFrame = <R>(
@@ -98,6 +112,7 @@ export function guardedRunner<T extends CdpRunner>(cdp: T, options: ActionGuard 
         cleanupSendFrame<R>(toRootFrameHandle(tabId), method, params),
       sendToFrame: cleanupSendFrame,
     },
+    // Cleanup only releases what this request acquired; it never establishes a lease.
     { omit: STRIPPED_BACKGROUND_EXECUTION_KEYS },
   );
   const sendToFrame = async <R = unknown>(
@@ -155,8 +170,15 @@ export function guardedRunner<T extends CdpRunner>(cdp: T, options: ActionGuard 
       ["Page.navigate", "Page.navigateToHistoryEntry", "Page.reload"].includes(method);
     if (!prepare && effect && !["Runtime.callFunctionOn", "Runtime.evaluate"].includes(method))
       throw new Error("Shared-tab observation cannot dispatch browser input");
+    // Navegador Real: set when the dispatch fence refused this event (it was provably not sent).
+    let fenceRefused = false;
     const check = () => {
-      timing?.assertValid();
+      try {
+        timing?.assertValid();
+      } catch (error) {
+        fenceRefused = true;
+        throw error;
+      }
       if (effect && !release)
         dispatch?.(
           !!input || method === "Input.insertText" || method === "DOM.setFileInputFiles" || drag,
@@ -181,16 +203,66 @@ export function guardedRunner<T extends CdpRunner>(cdp: T, options: ActionGuard 
         ...(release ? { signal: undefined, attachmentId: leases.get(identity) } : {}),
         onDispatch: check,
       });
+    // Navegador Real: per-step timings of native input (clock, preparation, dispatch) for real-site debugging.
+    const t0 = performance.now();
+    let tClock = t0;
+    let tPrepared = t0;
+    const recordTiming = (outcome: string) => {
+      if (!input && !method.startsWith("Input.")) return;
+      const now = performance.now();
+      // Pointer paths send dozens of moves per action; keep only slow or failed ones so the ring holds whole actions.
+      if (p?.type === "mouseMoved" && outcome === "ok" && now - t0 < 50) return;
+      diag("native", {
+        method,
+        type: (p?.type as string | undefined) ?? input?.type,
+        clockMs: round(tClock - t0),
+        prepareMs: round(tPrepared - tClock),
+        sendMs: round(now - tPrepared),
+        outcome,
+      });
+    };
     try {
       if (input && input.type !== "beforeinput") {
-        timing = await cdp.prepareInputTimestamp();
+        // Navegador Real: a clock that changed during calibration refused nothing yet (no frame was told about
+        // this input), so one fresh calibration is safe; a refusal at dispatch still surfaces as before.
+        timing = await cdp
+          .prepareInputTimestamp()
+          .catch((error: unknown) =>
+            error instanceof NativeInputClockError
+              ? cdp.prepareInputTimestamp()
+              : Promise.reject(error),
+          );
         input.timestamp = timing?.timestamp ?? Date.now();
         params = { ...params, timestamp: timing?.nativeTimestamp ?? input.timestamp / 1000 };
       }
+      tClock = performance.now();
       // Geometry must be sampled after a browsing gesture has settled, too.
       if ((effect && !release) || method === "DOM.getBoxModel") await prepare?.(input, method, p);
-      return await sendNative();
+      tPrepared = performance.now();
+      const result = await sendNative().catch(async (error: unknown) => {
+        // Navegador Real: on Windows the wall clock can step by a few ms between calibration and dispatch (seen on
+        // Shopee 50-155 ms after a valid calibration). The fence refused the event before sending it, so recalibrate,
+        // prepare the frames again for the new timestamp and send once more. Any second refusal surfaces as before.
+        if (
+          !(error instanceof NativeInputClockError) ||
+          !fenceRefused ||
+          !input ||
+          input.type === "beforeinput"
+        )
+          throw error;
+        fenceRefused = false;
+        diag("clockRetry", { method, type: (p?.type as string | undefined) ?? input.type });
+        timing = await cdp.prepareInputTimestamp();
+        input.timestamp = timing?.timestamp ?? Date.now();
+        params = { ...params, timestamp: timing?.nativeTimestamp ?? input.timestamp / 1000 };
+        if (effect && !release) await prepare?.(input, method, p);
+        tPrepared = performance.now();
+        return sendNative();
+      });
+      recordTiming("ok");
+      return result;
     } catch (error) {
+      recordTiming(error instanceof Error ? error.message.slice(0, 80) : "error");
       if (error instanceof NativeInputClockError) {
         options.onInputClockError?.(error);
         // A clock change can refuse char/keypress after rawKeyDown succeeded.
@@ -235,7 +307,7 @@ export function guardedRunner<T extends CdpRunner>(cdp: T, options: ActionGuard 
       sendToFrame,
     },
     {
-      omit: STRIPPED_BACKGROUND_EXECUTION_KEYS,
+      omit,
       bindReceiver: BOUND_EMULATION_METHODS,
     },
   );

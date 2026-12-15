@@ -36,18 +36,18 @@
 /* Shared tabs keep native input available; only the card itself receives pointer input. */
 .bsk-cooperation,
 .bsk-cooperation-target {
-  --bsk-coop-orange: #f97316;
-  --bsk-coop-ink: #a63e0c;
-  --bsk-coop-soft: #fff0e3;
-  --bsk-coop-action: #c2410c;
+  --bsk-coop-brand: #7c3aed;
+  --bsk-coop-ink: #6d28d9;
+  --bsk-coop-soft: #f5f3ff;
+  --bsk-coop-action: #7c3aed;
   --bsk-coop-action-text: #fff;
-  --bsk-coop-surface: #fffdfa;
-  --bsk-coop-text: #302820;
-  --bsk-coop-muted: #7b7168;
-  --bsk-coop-line: #e9e4de;
-  --bsk-coop-warm-line: #f4d6bc;
-  --bsk-coop-hover: #f7eee5;
-  --bsk-coop-shadow: rgb(101 56 24 / 12%);
+  --bsk-coop-surface: #fff;
+  --bsk-coop-text: #18181b;
+  --bsk-coop-muted: #71717a;
+  --bsk-coop-line: #e4e4e7;
+  --bsk-coop-warm-line: #ddd6fe;
+  --bsk-coop-hover: #f4f4f5;
+  --bsk-coop-shadow: rgb(46 16 101 / 12%);
 }
 
 .bsk-cooperation {
@@ -92,8 +92,9 @@
 }
 
 .bsk-cooperation-header {
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 12px;
+  gap: 6px 12px;
   margin-bottom: 14px;
   padding-right: 28px;
   font-size: 11px;
@@ -102,6 +103,7 @@
 .bsk-cooperation-brand {
   gap: 7px;
   min-width: 0;
+  max-width: 100%;
   color: var(--bsk-coop-muted);
   font-weight: 500;
 }
@@ -204,7 +206,7 @@
   height: 5px;
   flex: 0 0 auto;
   border-radius: 50%;
-  background: var(--bsk-coop-orange);
+  background: var(--bsk-coop-brand);
 }
 
 .bsk-cooperation-hint {
@@ -215,6 +217,7 @@
 }
 
 .bsk-cooperation-actions {
+  flex-wrap: wrap;
   flex-shrink: 0;
   gap: 8px;
   margin-top: 16px;
@@ -275,13 +278,13 @@
 }
 
 .bsk-cooperation-primary {
-  flex: 1;
+  flex: 1 1 auto;
   background: var(--bsk-coop-soft);
   color: var(--bsk-coop-ink);
 }
 
 .bsk-cooperation-stop {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   background: transparent;
   color: var(--bsk-coop-muted);
 }
@@ -292,7 +295,7 @@
 }
 
 .bsk-cooperation button:focus-visible {
-  outline: 2px solid var(--bsk-coop-orange);
+  outline: 2px solid var(--bsk-coop-brand);
   outline-offset: 2px;
 }
 
@@ -324,11 +327,11 @@
   transform: translate(-50%, -50%);
   z-index: 2147483646;
   pointer-events: none;
-  border: 2px solid var(--bsk-coop-orange);
+  border: 2px solid var(--bsk-coop-brand);
   border-radius: 50%;
   width: 22px;
   height: 22px;
-  box-shadow: 0 0 0 5px rgb(249 115 22 / 13%);
+  box-shadow: 0 0 0 5px rgb(124 58 237 / 13%);
   font:
     11px / 1.5 system-ui,
     sans-serif;
@@ -349,16 +352,16 @@
 @media (prefers-color-scheme: dark) {
   .bsk-cooperation,
   .bsk-cooperation-target {
-    --bsk-coop-ink: #ffad73;
-    --bsk-coop-soft: #382619;
-    --bsk-coop-action: #fb923c;
-    --bsk-coop-action-text: #351803;
-    --bsk-coop-surface: #24211e;
-    --bsk-coop-text: #f4ece5;
-    --bsk-coop-muted: #b9aca0;
-    --bsk-coop-line: #403932;
-    --bsk-coop-warm-line: #67442b;
-    --bsk-coop-hover: #352c24;
+    --bsk-coop-ink: #c4b5fd;
+    --bsk-coop-soft: #2e1065;
+    --bsk-coop-action: #a78bfa;
+    --bsk-coop-action-text: #18181b;
+    --bsk-coop-surface: #18181b;
+    --bsk-coop-text: #fafafa;
+    --bsk-coop-muted: #a1a1aa;
+    --bsk-coop-line: #3f3f46;
+    --bsk-coop-warm-line: #5b21b6;
+    --bsk-coop-hover: #27272a;
     --bsk-coop-shadow: rgb(0 0 0 / 36%);
   }
 }

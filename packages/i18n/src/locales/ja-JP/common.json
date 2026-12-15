@@ -1,6 +1,6 @@
 {
   "app": {
-    "name": "browser-skill",
+    "name": "Bravelo",
     "description": "bsk CLI 経由で、ログイン済みのブラウザを AI エージェントから操作します"
   }
 }

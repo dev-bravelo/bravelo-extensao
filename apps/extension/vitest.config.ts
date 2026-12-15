@@ -46,6 +46,8 @@ export default defineConfig({
   },
   define: {
     __BSK_EXT_VERSION__: JSON.stringify(pkg.version),
+    __NR_BUILD_ID__: JSON.stringify("test-build"),
+    __NR_DIAG_COLLECTOR__: "false",
     __BSK_DAEMON_WS_URL__: JSON.stringify(process.env.BSK_DAEMON_WS_URL ?? DEFAULT_DAEMON_WS_URL),
   },
   resolve: {

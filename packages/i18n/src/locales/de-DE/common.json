@@ -1,6 +1,6 @@
 {
   "app": {
-    "name": "browser-skill",
+    "name": "Bravelo",
     "description": "Steuere deinen angemeldeten Browser von KI-Agents aus über die bsk-CLI"
   }
 }

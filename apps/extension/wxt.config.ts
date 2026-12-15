@@ -12,7 +12,11 @@ import { DEFAULT_DAEMON_WS_URL } from "./src/transport/generated/methods";
 // trap (review M3 fix to round-1) — only the `version` field reaches
 // the production bundle via Vite's `define`.
 const here = dirname(fileURLToPath(import.meta.url));
-const pkg = JSON.parse(readFileSync(resolve(here, "package.json"), "utf8")) as { version: string };
+const pkg = JSON.parse(readFileSync(resolve(here, "package.json"), "utf8")) as {
+  version: string;
+  braveloVersion: string;
+};
+// Base BrowserSkill version: what `bsk` sees. The manifest carries Bravelo's own version.
 const EXTENSION_VERSION = pkg.version;
 let EXTENSION_BUILD = "unknown";
 try {
@@ -24,7 +28,12 @@ try {
 } catch {
   /* Source archives need not contain Git metadata. */
 }
-const LOGO_PATH = resolve(here, "assets/logo.png");
+const ICONS = ["logo.png", "icon-16.png", "icon-32.png", "icon-48.png", "icon-128.png"];
+// Navegador Real: unique per build, so the installed extension can tell a freshly deployed build from itself.
+const NR_BUILD_ID = process.env.NR_BUILD_ID ?? `${EXTENSION_BUILD}-${Date.now().toString(36)}`;
+// Navegador Real: public key that pins the extension ID (imjcggnmmnfpfadmifaabjbolbhokbaj) for unpacked installs.
+// The private key never lives in the repository (scripts/nr-gen-key.mjs keeps it under ~/.navegador-real).
+const NR_EXTENSION_KEY = readFileSync(resolve(here, "nr-extension-key.txt"), "utf8").trim();
 
 const resolvePackageSource = (pkg: string) => resolve(here, `../../packages/${pkg}/src/index.ts`);
 
@@ -44,9 +53,11 @@ export default defineConfig({
     },
   },
   manifest: {
-    name: "BrowserSkill",
+    name: "Bravelo",
+    version: pkg.braveloVersion,
     description:
-      "Let AI agents use your logged-in browser in a separate Agent Window—without interrupting your work. Powered by the bsk CLI.",
+      "Seu agente de IA trabalha no seu Chrome, nas contas em que você já entrou, numa janela separada e sob o seu controle.",
+    key: NR_EXTENSION_KEY,
     // Flat debugger sessions are required to address out-of-process iframes.
     minimum_chrome_version: "125",
     permissions: [
@@ -62,22 +73,21 @@ export default defineConfig({
       "tabGroups",
       "storage",
       "webNavigation",
-      "windows",
     ],
     host_permissions: ["<all_urls>"],
     icons: {
-      16: "icon/logo.png",
-      32: "icon/logo.png",
-      48: "icon/logo.png",
-      128: "icon/logo.png",
+      16: "icon/icon-16.png",
+      32: "icon/icon-32.png",
+      48: "icon/icon-48.png",
+      128: "icon/icon-128.png",
     },
     action: {
-      default_title: "BrowserSkill",
+      default_title: "Bravelo",
       default_icon: {
-        16: "icon/logo.png",
-        32: "icon/logo.png",
-        48: "icon/logo.png",
-        128: "icon/logo.png",
+        16: "icon/icon-16.png",
+        32: "icon/icon-32.png",
+        48: "icon/icon-48.png",
+        128: "icon/icon-128.png",
       },
     },
   },
@@ -87,10 +97,21 @@ export default defineConfig({
       {
         name: "browser-skill-intern-logo-icon",
         generateBundle() {
+          for (const icon of ICONS)
+            this.emitFile({
+              type: "asset",
+              fileName: `icon/${icon}`,
+              source: readFileSync(resolve(here, "assets", icon)),
+            });
+        },
+      },
+      {
+        name: "navegador-real-build-id",
+        generateBundle() {
           this.emitFile({
             type: "asset",
-            fileName: "icon/logo.png",
-            source: readFileSync(LOGO_PATH),
+            fileName: "nr-build.json",
+            source: JSON.stringify({ build: NR_BUILD_ID }),
           });
         },
       },
@@ -113,6 +134,8 @@ export default defineConfig({
     ],
     define: {
       __BSK_EXT_BUILD__: JSON.stringify(EXTENSION_BUILD),
+      __NR_BUILD_ID__: JSON.stringify(NR_BUILD_ID),
+      __NR_DIAG_COLLECTOR__: JSON.stringify(process.env.NR_DIAG_COLLECTOR === "1"),
       __BSK_EXT_VERSION__: JSON.stringify(EXTENSION_VERSION),
       __BSK_DAEMON_WS_URL__: JSON.stringify(process.env.BSK_DAEMON_WS_URL ?? DEFAULT_DAEMON_WS_URL),
     },

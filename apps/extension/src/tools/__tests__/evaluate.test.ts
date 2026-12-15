@@ -5,7 +5,7 @@ import { type CdpRunner, createStubCdpRunner } from "@/tools/shared";
 import type { Transport } from "@/transport/transport";
 import type { ProtocolFrame, ResponseFrame } from "@/transport/types";
 import { ToolDispatcher } from "../dispatcher";
-import { handleEvaluate } from "../evaluate";
+import { EVALUATE_WORLD_NAME, handleEvaluate, wantsMainWorld } from "../evaluate";
 
 function fakeAgentWindow(ids: number[]) {
   let i = 0;
@@ -83,6 +83,89 @@ function makeFakeCdp(opts: FakeCdpOptions = {}) {
   };
   return { cdp, tabsApi, sent };
 }
+
+describe("isolated world (Navegador Real)", () => {
+  function isolatedFake() {
+    const sent: Array<{ method: string; params?: Record<string, unknown> }> = [];
+    const send = vi.fn(async (_tabId: number, method: string, params?: object) => {
+      sent.push({ method, params: params as Record<string, unknown> });
+      if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "root-frame" } } };
+      if (method === "Page.createIsolatedWorld") return { executionContextId: 77 };
+      if (method === "Runtime.evaluate") return { result: { type: "number", value: 2 } };
+      if (method === "Runtime.releaseObject") return {};
+      throw new Error(`unexpected CDP call ${method}`);
+    });
+    const cdp: CdpRunner = createStubCdpRunner({
+      send: send as unknown as CdpRunner["send"],
+      trackSessionTab: vi.fn(),
+      dialogCursor: vi.fn(() => 0),
+      dialogsSince: vi.fn(() => []),
+    });
+    const tabsApi = {
+      get: vi.fn(
+        async (tabId: number) => ({ id: tabId, windowId: 100, active: true }) as chrome.tabs.Tab,
+      ),
+      query: vi.fn(async () => [{ id: 4, windowId: 100, active: true } as chrome.tabs.Tab]),
+    };
+    return { cdp, tabsApi, sent };
+  }
+
+  it("runs in a named isolated world by default", async () => {
+    const sm = new SessionManager({ agentWindow: fakeAgentWindow([100]) });
+    await sm.start("aa11");
+    const f = isolatedFake();
+    const res = await handleEvaluate(
+      sm,
+      { session_id: "aa11", expression: "document.title" },
+      { cdp: f.cdp, tabsApi: f.tabsApi, isolatedWorld: true },
+    );
+    expect(res).toMatchObject({ ok: true, value: 2 });
+    expect(f.sent.find((c) => c.method === "Page.createIsolatedWorld")?.params).toEqual({
+      frameId: "root-frame",
+      worldName: EVALUATE_WORLD_NAME,
+    });
+    expect(f.sent.find((c) => c.method === "Runtime.evaluate")?.params).toMatchObject({
+      contextId: 77,
+    });
+  });
+
+  it.each([
+    `"use main world"; window.fetch.name`,
+    `  'use main world'\nwindow.__cap`,
+  ])("opts into the page's main world with the directive: %s", async (expression) => {
+    const sm = new SessionManager({ agentWindow: fakeAgentWindow([100]) });
+    await sm.start("aa11");
+    const f = isolatedFake();
+    await handleEvaluate(
+      sm,
+      { session_id: "aa11", expression },
+      { cdp: f.cdp, tabsApi: f.tabsApi, isolatedWorld: true },
+    );
+    expect(f.sent.some((c) => c.method === "Page.createIsolatedWorld")).toBe(false);
+    expect(f.sent.find((c) => c.method === "Runtime.evaluate")?.params).not.toHaveProperty(
+      "contextId",
+    );
+  });
+
+  it("recognizes the directive only at the start", () => {
+    expect(wantsMainWorld(`"use main world"; 1`)).toBe(true);
+    expect(wantsMainWorld(`1; "use main world"`)).toBe(false);
+    expect(wantsMainWorld(`"use main worlds"; 1`)).toBe(false);
+    expect(wantsMainWorld(`"use main world'; 1`)).toBe(false);
+  });
+
+  it("keeps upstream main-world behavior when isolation is not requested", async () => {
+    const sm = new SessionManager({ agentWindow: fakeAgentWindow([100]) });
+    await sm.start("aa11");
+    const f = isolatedFake();
+    await handleEvaluate(
+      sm,
+      { session_id: "aa11", expression: "1" },
+      { cdp: f.cdp, tabsApi: f.tabsApi },
+    );
+    expect(f.sent.map((c) => c.method)).not.toContain("Page.createIsolatedWorld");
+  });
+});
 
 describe("handleEvaluate", () => {
   it("rejects empty expression as invalid_params", async () => {

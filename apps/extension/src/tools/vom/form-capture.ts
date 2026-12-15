@@ -290,8 +290,12 @@ export async function enrichFormControlStates(
   const objectGroup = `bsk-vom-forms-${crypto.randomUUID()}`;
   try {
     throwIfAborted(signal);
+    // Navegador Real: read form state from an isolated world, so pages that hook value getters see nothing.
+    const contextId = await cdp.isolatedContextId?.(tabId, signal).catch(() => undefined);
+    throwIfAborted(signal);
     const result = await cdp.send<RuntimeEvaluateReply>(tabId, "Runtime.evaluate", {
       expression: formStateBatchExpression(MAX_FORM_ENRICH_CONTROLS),
+      ...(contextId !== undefined ? { contextId } : {}),
       objectGroup,
       serializationOptions: {
         serialization: "deep",

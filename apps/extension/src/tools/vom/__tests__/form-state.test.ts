@@ -443,6 +443,22 @@ it.each([
   expect(send).toHaveBeenCalledWith(7, "Runtime.releaseObjectGroup", expect.anything());
 });
 
+it.each([
+  [42, { contextId: 42 }],
+  [undefined, {}],
+])("reads form state in the runner's isolated world when one is offered (%s)", async (contextId, expected) => {
+  const nodes = await decodeControls(snapshot([[{ id: 11, type: "text", value: "x" }]]));
+  const send = vi.fn(async (_tabId: number, method: string, _params?: object) =>
+    method === "Runtime.evaluate" ? reply([]) : {},
+  );
+  const cdp = createStubCdpRunner({ send: send as CdpRunner["send"] });
+  cdp.isolatedContextId = async () => contextId;
+  await enrichFormControlStates(cdp, 7, nodes);
+  const evaluate = send.mock.calls.find(([, method]) => method === "Runtime.evaluate")!;
+  if (contextId === undefined) expect(evaluate[2]).not.toHaveProperty("contextId");
+  else expect(evaluate[2]).toMatchObject(expected);
+});
+
 it("bounds missing range-owner reads and keeps the uninspected remainder unknown", async () => {
   const nodes = await decodeControls(
     snapshot([Array.from({ length: 65 }, (_, i) => ({ id: i + 1, type: "range", value: "0" }))]),

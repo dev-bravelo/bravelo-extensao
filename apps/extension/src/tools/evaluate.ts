@@ -40,6 +40,45 @@ export interface EvaluateDeps {
   cdp: CdpRunner;
   tabsApi: ChromeTabsApi;
   signal?: AbortSignal;
+  /**
+   * Navegador Real: run in an isolated world unless the expression opts into the page's main world with a
+   * leading `"use main world";` directive. Main-world scripts are visible to the page (hooked DOM methods,
+   * `<anonymous>` stack frames) and are a known automation signal. Absent = upstream (always main world).
+   */
+  isolatedWorld?: boolean;
+}
+
+export const EVALUATE_WORLD_NAME = "navegador-real-evaluate";
+const MAIN_WORLD_DIRECTIVE = /^\s*(["'])use main world\1\s*;?/;
+
+/** True when the expression starts with the `"use main world";` directive (JavaScript no-op string statement). */
+export function wantsMainWorld(expression: string): boolean {
+  return MAIN_WORLD_DIRECTIVE.test(expression);
+}
+
+async function isolatedEvaluateContext(
+  cdp: CdpRunner,
+  tabId: number,
+  signal?: AbortSignal,
+): Promise<number> {
+  const root = toRootFrameHandle(tabId);
+  const tree = await cdp.sendToFrame<{ frameTree?: { frame?: { id?: string } } }>(
+    root,
+    "Page.getFrameTree",
+    {},
+    { signal },
+  );
+  const frameId = tree.frameTree?.frame?.id;
+  if (!frameId) throw new Error("Could not resolve the root frame for an isolated evaluate");
+  const world = await cdp.sendToFrame<{ executionContextId?: number }>(
+    root,
+    "Page.createIsolatedWorld",
+    { frameId, worldName: EVALUATE_WORLD_NAME },
+    { signal },
+  );
+  if (typeof world.executionContextId !== "number")
+    throw new Error("Could not create an isolated world for evaluate");
+  return world.executionContextId;
 }
 
 interface CdpRemoteObject {
@@ -170,6 +209,11 @@ export async function handleEvaluate(
   try {
     await deps.cdp.beginDomMutation?.();
     if (deps.signal?.aborted) return cancelledBeforeDispatch();
+    const contextId =
+      deps.isolatedWorld && !wantsMainWorld(params.expression)
+        ? await isolatedEvaluateContext(deps.cdp, target.tabId, deps.signal)
+        : undefined;
+    if (deps.signal?.aborted) return cancelledBeforeDispatch();
     const reply = await deps.cdp.sendToFrame<RuntimeEvaluateReply>(
       toRootFrameHandle(target.tabId),
       "Runtime.evaluate",
@@ -178,6 +222,7 @@ export async function handleEvaluate(
         awaitPromise: params.await_promise ?? true,
         returnByValue: params.return_by_value ?? true,
         throwOnSideEffect: false,
+        ...(contextId !== undefined ? { contextId } : {}),
       },
       {
         signal: deps.signal,

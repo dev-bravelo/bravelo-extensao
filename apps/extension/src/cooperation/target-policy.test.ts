@@ -804,6 +804,36 @@ describe("negotiated target control", () => {
     }
   });
 
+  it.each([
+    ["tool.navigate", { url: "https://example.com/next" }],
+    ["tool.reload", {}],
+    ["tool.navigate_back", {}],
+    ["tool.navigate_forward", {}],
+    ["tool.wheel", { delta_y: 300 }],
+    ["tool.press", { key: "Escape" }],
+  ])("accepts %s with the control context alone, more than once", async (method, extra) => {
+    // Navegador Real: none of these picks something out of the observed page.
+    const f = await fixture();
+    const handler = vi.fn(async () => ({}));
+    expect(await f.run({ ref: undefined, ...extra }, method, handler)).toEqual({});
+    expect(await f.run({ ref: undefined, ...extra }, method, handler)).toEqual({});
+    expect(handler).toHaveBeenCalledTimes(2);
+    expect(
+      await f.run({ ref: undefined, ...extra, context_id: "outro" }, "tool.wheel", handler),
+    ).toMatchObject({ code: "permission_denied" });
+    expect(handler).toHaveBeenCalledTimes(2);
+  });
+
+  it("still checks the whole page when one of them carries a strict observation", async () => {
+    const f = await fixture();
+    const handler = vi.fn(async () => ({}));
+    const params = { ref: undefined, delta_y: 300, observation_id: f.first.observation_id };
+    expect(await f.run(params, "tool.wheel", handler)).toEqual({});
+    expect(await f.run(params, "tool.wheel", handler)).toMatchObject({
+      data: { reason: "observation_required" },
+    });
+  });
+
   it("never upgrades a context silently to a newly synchronized strict baseline", async () => {
     const f = await fixture();
     const second = await f.sync();
@@ -1331,6 +1361,58 @@ describe("whether a click was pressed", () => {
         dispatched: false,
       },
     });
+  });
+
+  it("re-prepares and sends once more when the dispatch fence refuses a stepped clock (Navegador Real)", async () => {
+    const f = await fixture();
+    let calls = 0;
+    f.cdp.prepareInputTimestamp = async () => {
+      const call = ++calls;
+      return {
+        timestamp: Date.now(),
+        nativeTimestamp: Date.now() / 1000 + call,
+        assertValid: () => {
+          if (call === 1)
+            throw new NativeInputClockError(
+              "The browser's input clock changed before native dispatch",
+            );
+        },
+      };
+    };
+    const pressed: Array<Record<string, unknown>> = [];
+    const original = f.cdp.sendToFrame.bind(f.cdp);
+    f.cdp.sendToFrame = (async (
+      handle: never,
+      method: string,
+      params: Record<string, unknown>,
+      guard: never,
+    ) => {
+      const result = await original(handle, method, params, guard);
+      if (method === "Input.dispatchMouseEvent" && params?.type === "mousePressed")
+        pressed.push(params);
+      return result;
+    }) as typeof f.cdp.sendToFrame;
+    const result = await f.run({ ref: "e1" }, "tool.click", async (runner) => {
+      await runner.send(7, "Input.dispatchMouseEvent", { type: "mouseMoved", x: 10, y: 20 });
+      await runner.send(7, "Input.dispatchMouseEvent", {
+        type: "mousePressed",
+        x: 10,
+        y: 20,
+        button: "left",
+        clickCount: 1,
+      });
+      await runner.send(7, "Input.dispatchMouseEvent", {
+        type: "mouseReleased",
+        x: 10,
+        y: 20,
+        button: "left",
+        clickCount: 1,
+      });
+      return { tab_id: 7 };
+    });
+    expect(result).toMatchObject({ tab_id: 7 });
+    expect(calls).toBeGreaterThanOrEqual(2);
+    expect(pressed).toHaveLength(1);
   });
 
   it("preserves effect_state: none when full-page screenshot rejects before begin mutates the page", async () => {

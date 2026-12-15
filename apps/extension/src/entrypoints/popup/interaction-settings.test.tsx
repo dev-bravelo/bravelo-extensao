@@ -11,6 +11,10 @@ describe("automation settings", () => {
       confirmTabBorrow: true,
       requestHelpEnabled: true,
       openAgentWindowMinimized: false,
+      keepPageVisible: true,
+      humanInput: true,
+      antiBotBreaker: true,
+      isolatedPageScripts: true,
     });
     vi.spyOn(interactionPreferences, "subscribe").mockReturnValue(() => {});
     vi.spyOn(interactionPreferences, "set").mockResolvedValue();
@@ -26,6 +30,14 @@ describe("automation settings", () => {
       ["借用标签页确认说明", "popup.interaction.scope"],
       ["人工协助说明", "popup.interaction.scope"],
       ["最小化打开 Agent 窗口说明", "popup.interaction.openAgentWindowMinimizedScope"],
+      [
+        i18n.t("popup.interaction.keepPageVisibleInfoLabel", { ns: "extension" }),
+        "popup.interaction.scope",
+      ],
+      [
+        i18n.t("popup.interaction.humanInputInfoLabel", { ns: "extension" }),
+        "popup.interaction.scope",
+      ],
     ] as const) {
       const info = screen.getByRole("button", { name });
       const tooltip = document.getElementById(info.getAttribute("aria-describedby")!);
@@ -34,7 +46,7 @@ describe("automation settings", () => {
       fireEvent.click(info);
     }
     expect(interactionPreferences.set).not.toHaveBeenCalled();
-    expect(screen.getAllByRole("tooltip")).toHaveLength(3);
+    expect(screen.getAllByRole("tooltip")).toHaveLength(7);
     expect(document.querySelector('[data-slot="popup-interaction-settings"] > p')).toBeNull();
   });
 
@@ -48,6 +60,10 @@ describe("automation settings", () => {
         confirmTabBorrow: false,
         requestHelpEnabled: true,
         openAgentWindowMinimized: false,
+        keepPageVisible: true,
+        humanInput: true,
+        antiBotBreaker: true,
+        isolatedPageScripts: true,
       }),
     );
     const help = screen.getByRole("switch", { name: "允许请求人工协助" });
@@ -58,6 +74,10 @@ describe("automation settings", () => {
         confirmTabBorrow: true,
         requestHelpEnabled: false,
         openAgentWindowMinimized: false,
+        keepPageVisible: true,
+        humanInput: true,
+        antiBotBreaker: true,
+        isolatedPageScripts: true,
       }),
     );
     const minimized = screen.getByRole("switch", { name: "最小化打开 Agent 窗口" });
@@ -68,6 +88,10 @@ describe("automation settings", () => {
         confirmTabBorrow: true,
         requestHelpEnabled: true,
         openAgentWindowMinimized: true,
+        keepPageVisible: true,
+        humanInput: true,
+        antiBotBreaker: true,
+        isolatedPageScripts: true,
       }),
     );
   });

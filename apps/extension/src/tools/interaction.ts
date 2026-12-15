@@ -22,6 +22,14 @@ import {
   toRootFrameHandle,
 } from "@/browser-driver/frame-handles";
 import {
+  BACKSPACE,
+  type HumanInput,
+  humanTiming,
+  moveHumanly,
+  pressKeyHumanly,
+  typeHumanly,
+} from "@/browser-driver/human-input";
+import {
   RECORD_PASSWORD_ATTRIBUTE,
   SENSITIVE_AUTOCOMPLETE_SELECTOR,
 } from "@/lib/sensitive-autocomplete";
@@ -67,10 +75,16 @@ import {
   withRemoteObject,
 } from "./shared";
 import { resolveSnapshotRef } from "./snapshot-ref";
+import { pointReachesTarget } from "./target-hit";
 
 export interface InteractionDeps extends ClickOverlayDeps {
   /** Arm short popup observation immediately before native input dispatch. */
   onInputSent?: (tabId: number) => void;
+  /**
+   * Navegador Real: human pointer paths and press timing. Absent = upstream behavior (single teleporting
+   * `mouseMoved`, immediate release), which unit tests that assert exact CDP sequences rely on.
+   */
+  human?: HumanInput;
   tabsApi: ChromeTabsApi;
   defaultTimeoutMs?: number;
   /** Keep hover hit-testing active for the caller's next observation/action. */
@@ -465,9 +479,7 @@ export async function clickResolvedTarget(
   }
 
   deps.cdp.trackSessionTab?.(ctx.sessionId, target.tabId);
-  const geometry = await resolveNodeGeometry(deps.cdp, target.tabId, resolved.handle, {
-    scrollIntoView: true,
-  });
+  const geometry = await reachableGeometry(deps, target.tabId, resolved.handle);
   if (isRpcError(geometry)) return geometry;
   const centre = geometry.actionPoint;
 
@@ -507,6 +519,49 @@ export async function clickResolvedTarget(
 }
 
 /** Shared mouse lifecycle; visual clicks additionally verify their captured target. */
+/**
+ * Navegador Real: geometry whose action point actually reaches the target. Scrolling an element "into view" can leave
+ * it under a sticky header or panel (Shopee's bulk-edit bar), and the click is then refused as covered. In human
+ * mode, when a side-effect-free hit test misses, centre the element in the viewport (isolated-world script) and
+ * measure again. Upstream behaviour without `deps.human`.
+ */
+async function reachableGeometry(
+  deps: InteractionDeps,
+  tabId: number,
+  handle: FrameNodeHandle,
+): Promise<Awaited<ReturnType<typeof resolveNodeGeometry>>> {
+  const first = await resolveNodeGeometry(deps.cdp, tabId, handle, { scrollIntoView: true });
+  if (!deps.human || isRpcError(first)) return first;
+  const reaches = await pointReachesTarget(deps.cdp, { handle }, first.actionPoint).catch(
+    () => true,
+  );
+  if (reaches) return first;
+  const node = await sendToFrameHandle<{ object?: { objectId?: string } }>(
+    deps.cdp,
+    handle,
+    "DOM.resolveNode",
+    { backendNodeId: handle.backendNodeId },
+  ).catch(() => undefined);
+  const objectId = node?.object?.objectId;
+  if (!objectId) return first;
+  try {
+    await sendToFrameHandle(deps.cdp, handle, "Runtime.callFunctionOn", {
+      objectId,
+      functionDeclaration:
+        "function() { this.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }); }",
+      returnByValue: true,
+    });
+  } catch {
+    return first;
+  } finally {
+    await sendToFrameHandle(deps.cdp, handle, "Runtime.releaseObject", { objectId }).catch(
+      () => {},
+    );
+  }
+  const second = await resolveNodeGeometry(deps.cdp, tabId, handle, { scrollIntoView: false });
+  return isRpcError(second) ? first : second;
+}
+
 async function dispatchClickAtPoint(
   tabId: number,
   point: { x: number; y: number },
@@ -541,18 +596,31 @@ async function dispatchClickAtPoint(
           },
         }
       : error;
+  const human = deps.human;
   try {
     if (deps.signal?.aborted) return failure({ code: "cancelled", message: "click aborted" });
     moved = true;
-    await deps.cdp.send(tabId, "Input.dispatchMouseEvent", {
-      type: "mouseMoved",
-      ...point,
-      modifiers,
-    });
+    if (human) {
+      await moveHumanly(
+        human,
+        tabId,
+        point,
+        (p) => deps.cdp.send(tabId, "Input.dispatchMouseEvent", p),
+        { modifiers },
+        deps.signal,
+      );
+    } else {
+      await deps.cdp.send(tabId, "Input.dispatchMouseEvent", {
+        type: "mouseMoved",
+        ...point,
+        modifiers,
+      });
+    }
     if (beforePress) {
       const error = await beforePress();
       if (error) return failure(error);
     }
+    if (human) await human.sleep(humanTiming.preClickMs(human.rng), deps.signal);
     // clickCount describes this press in a consecutive sequence; it does not
     // ask Chrome to synthesize the preceding clicks for DOM targets.
     for (count = 1; count <= (params.click_count ?? 1); count++) {
@@ -576,8 +644,12 @@ async function dispatchClickAtPoint(
         modifiers,
       });
       deps.onInputSent?.(tabId);
+      // Hold the button like a person; the finally block still releases on abort.
+      if (human) await human.sleep(humanTiming.pressMs(human.rng), deps.signal);
       await release();
       releaseNeeded = false;
+      if (human && count < (params.click_count ?? 1))
+        await human.sleep(humanTiming.interKeyMs(human.rng), deps.signal);
     }
     if (deps.signal?.aborted) return failure({ code: "cancelled", message: "click aborted" });
     return null;
@@ -740,12 +812,23 @@ export async function handleHover(
           return { code: "cancelled", message: "hover aborted" };
         }
         input.markSent();
-        await deps.cdp.send(target.tabId, "Input.dispatchMouseEvent", {
-          type: "mouseMoved",
-          x: centre.x,
-          y: centre.y,
-          modifiers,
-        });
+        if (deps.human) {
+          await moveHumanly(
+            deps.human,
+            target.tabId,
+            centre,
+            (p) => deps.cdp.send(target.tabId, "Input.dispatchMouseEvent", p),
+            { modifiers },
+            deps.signal,
+          );
+        } else {
+          await deps.cdp.send(target.tabId, "Input.dispatchMouseEvent", {
+            type: "mouseMoved",
+            x: centre.x,
+            y: centre.y,
+            modifiers,
+          });
+        }
         const settleMs = params.settle_ms ?? DEFAULT_HOVER_SETTLE_MS;
         if (settleMs > 0) {
           await wait(settleMs, deps.signal);
@@ -948,7 +1031,14 @@ type FillFailureReason =
   | "fill_failed";
 
 type FillFallbackPreparation =
-  | { before: string; expected: string; write: "insert" | "value"; focused: boolean }
+  | {
+      before: string;
+      expected: string;
+      write: "insert" | "value";
+      focused: boolean;
+      /** Navegador Real: text was selected for a native Backspace instead of a synthetic clear. */
+      keyboardDelete?: boolean;
+    }
   | { reason: FillFailureReason; error: string };
 
 type FillStep1Result =
@@ -968,6 +1058,8 @@ type FillStep1Result =
       visible: boolean;
       cleared: boolean;
       readyForInsert: boolean;
+      /** Navegador Real: text was selected for a native Backspace instead of a synthetic clear. */
+      keyboardDelete?: boolean;
     };
 
 type FillVerificationResult = {
@@ -1169,7 +1261,31 @@ const FILL_PREPARATION_FUNCTION = `function(value, clearBefore) {
 }`;
 
 // Step 1: Merged validation, conditional viewport scroll, focus, and clearing/caret setup.
-const FILL_STEP1_FUNCTION = `async function(value, clearBefore, scrollInPage) {
+// Navegador Real: clearing never dispatches a synthetic (isTrusted=false) input event on an already-empty field;
+// with keyboardClear the existing text is only selected here and the caller deletes it with a native Backspace.
+const FILL_CLEAR_FUNCTION = `async function(keyboardClear) {
+  const tag = this.tagName.toLowerCase();
+  const native = tag === 'input' || tag === 'textarea';
+  // Human mode only: an already-empty field needs no clearing event at all (upstream still notifies).
+  if (keyboardClear && (${FILL_VALUE_FUNCTION}).call(this) === '') return { keyboardDelete: false };
+  // Rich editors reposition the caret afterwards, which would collapse a selection; they keep the value path.
+  if (keyboardClear && native && typeof this.selectionStart === 'number') {
+    this.setSelectionRange(0, this.value.length);
+    return { keyboardDelete: true };
+  }
+  if (native) {
+    const proto = tag === 'textarea' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(this, '');
+  } else {
+    this.textContent = '';
+  }
+  this.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+  await Promise.resolve();
+  await Promise.resolve();
+  return { keyboardDelete: false };
+}`;
+
+const FILL_STEP1_FUNCTION = `async function(value, clearBefore, scrollInPage, keyboardClear) {
   let plan = (${FILL_PREPARATION_FUNCTION}).call(this, value, clearBefore);
   if ('error' in plan) return plan;
   const tag = this.tagName.toLowerCase();
@@ -1220,18 +1336,11 @@ const FILL_STEP1_FUNCTION = `async function(value, clearBefore, scrollInPage) {
     };
   }
   let cleared = false;
+  let keyboardDelete = false;
   if (clearBefore) {
-    if (native) {
-      const proto = tag === 'textarea' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-      Object.getOwnPropertyDescriptor(proto, 'value').set.call(this, '');
-    } else {
-      this.textContent = '';
-    }
-    this.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
-    await Promise.resolve();
-    await Promise.resolve();
+    keyboardDelete = (await (${FILL_CLEAR_FUNCTION}).call(this, keyboardClear)).keyboardDelete;
     cleared = true;
-    if (!(${FILL_EDITABLE_FUNCTION}).call(this) || (${FILL_VALUE_FUNCTION}).call(this) !== '') {
+    if (!(${FILL_EDITABLE_FUNCTION}).call(this) || (!keyboardDelete && (${FILL_VALUE_FUNCTION}).call(this) !== '')) {
       return { reason: 'fill_target_changed', error: 'fill target changed while clearing' };
     }
     if (root.activeElement !== this) {
@@ -1246,6 +1355,7 @@ const FILL_STEP1_FUNCTION = `async function(value, clearBefore, scrollInPage) {
         visible: true,
         cleared: true,
         readyForInsert: false,
+        keyboardDelete,
       };
     }
   } else if (plan.write === 'insert' && value !== '' && native && supportsSelection) {
@@ -1269,15 +1379,18 @@ const FILL_STEP1_FUNCTION = `async function(value, clearBefore, scrollInPage) {
     visible: true,
     cleared,
     readyForInsert,
+    keyboardDelete,
   };
 }`;
 
 // Step 3: Merged event notification and final value/connection readback.
-const FILL_STEP3_FUNCTION = `async function(notifyInput, expected, wasSensitive, maxChars) {
+// Navegador Real: with native typing (dispatchChange=false) the page already received trusted input events and gets
+// its native change event on blur, like a person; no synthetic (isTrusted=false) change is fired.
+const FILL_STEP3_FUNCTION = `async function(notifyInput, expected, wasSensitive, maxChars, dispatchChange) {
   if (notifyInput) {
     this.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
   }
-  this.dispatchEvent(new Event('change', { bubbles: true }));
+  if (dispatchChange !== false) this.dispatchEvent(new Event('change', { bubbles: true }));
   await Promise.resolve();
   await Promise.resolve();
   const connected = Boolean(this.isConnected);
@@ -1345,6 +1458,54 @@ export async function handleFill(
       if (throwIfAborted(deps.signal)) {
         return { code: "cancelled", message: "fill aborted" };
       }
+      // Navegador Real: a person clicks into a field before typing; a field that gains focus with no pointer
+      // event at all is a tell. The click is optional: it happens only for a validated text field whose
+      // centre a side-effect-free hit test reaches; otherwise nothing is pressed and the scripted focus below
+      // takes over. Validation runs first so a non-fillable target (button, link) is never clicked.
+      let humanClicked = false;
+      if (deps.human) {
+        const plan = await nodeCdp.send<FillScriptReply<{ write?: string } | { reason: string }>>(
+          target.tabId,
+          "Runtime.callFunctionOn",
+          {
+            objectId,
+            functionDeclaration: `function(value, clearBefore) { return (${FILL_PREPARATION_FUNCTION}).call(this, value, clearBefore); }`,
+            arguments: [{ value: params.value }, { value: clearBefore }],
+            returnByValue: true,
+          },
+        );
+        if (throwIfAborted(deps.signal)) return { code: "cancelled", message: "fill aborted" };
+        const planned = plan.result?.value;
+        if (planned && "write" in planned && planned.write === "insert") {
+          const geometry = await reachableGeometry(deps, target.tabId, node.handle);
+          if (
+            !isRpcError(geometry) &&
+            (await pointReachesTarget(
+              deps.cdp,
+              { handle: node.handle },
+              geometry.actionPoint,
+            ).catch(() => false))
+          ) {
+            const point = geometry.actionPoint;
+            const clickError = await withClickOverlay(target.tabId, point, deps, (verifyOverlay) =>
+              dispatchClickAtPoint(
+                target.tabId,
+                point,
+                { button: "left" },
+                deps,
+                verifyOverlay,
+                undefined,
+                () => {
+                  humanClicked = true;
+                },
+              ),
+            );
+            if (clickError && (clickError.code === "cancelled" || deps.signal?.aborted))
+              return { code: "cancelled", message: "fill aborted" };
+          }
+        }
+        if (throwIfAborted(deps.signal)) return { code: "cancelled", message: "fill aborted" };
+      }
       await deps.cdp.beginDomMutation?.();
 
       // Step 1: Merged validation, conditional scroll, focus, and clearing/caret setup.
@@ -1354,7 +1515,12 @@ export async function handleFill(
         {
           objectId,
           functionDeclaration: FILL_STEP1_FUNCTION,
-          arguments: [{ value: params.value }, { value: clearBefore }, { value: !node.frameId }],
+          arguments: [
+            { value: params.value },
+            { value: clearBefore },
+            { value: !node.frameId },
+            { value: !!deps.human },
+          ],
           awaitPromise: true,
           returnByValue: true,
         },
@@ -1370,7 +1536,8 @@ export async function handleFill(
         // is reported after clearing and keeps an unknown effect.
         const preWrite =
           step1.reason === "target_not_fillable" || step1.reason === "fill_value_invalid";
-        return fillError(step1.reason, step1.error, preWrite);
+        // A human click already reached the page, so nothing can be reported as "not dispatched".
+        return fillError(step1.reason, step1.error, preWrite && !humanClicked);
       }
       if (
         typeof step1.before !== "string" ||
@@ -1518,7 +1685,11 @@ export async function handleFill(
               .send(target.tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x: -1, y: -1 })
               // A refused or late move falls back to the key press below.
               .then(
-                () => true,
+                () => {
+                  // The pointer left the viewport; the next human path starts from a fresh entry point.
+                  deps.human?.pointer.delete(target.tabId);
+                  return true;
+                },
                 () => false,
               ),
             // The page became hidden after Step 1; its move waits for a frame.
@@ -1598,7 +1769,7 @@ export async function handleFill(
           "Runtime.callFunctionOn",
           {
             objectId,
-            functionDeclaration: `async function(value, clearBefore) {
+            functionDeclaration: `async function(value, clearBefore, keyboardClear) {
             await Promise.resolve();
             await Promise.resolve();
             const preparation = (${FILL_PREPARATION_FUNCTION}).call(this, value, clearBefore);
@@ -1606,26 +1777,19 @@ export async function handleFill(
             if (this.getRootNode().activeElement !== this) return { reason: 'fill_focus_lost', error: 'fill target does not have focus' };
             const tag = this.tagName.toLowerCase();
             const native = tag === 'input' || tag === 'textarea';
+            let keyboardDelete = false;
             if (clearBefore) {
-              if (native) {
-                const proto = tag === 'textarea' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-                Object.getOwnPropertyDescriptor(proto, 'value').set.call(this, '');
-              } else {
-                this.textContent = '';
-              }
-              this.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
-              await Promise.resolve();
-              await Promise.resolve();
-              if (!(${FILL_EDITABLE_FUNCTION}).call(this) || (${FILL_VALUE_FUNCTION}).call(this) !== '') {
+              keyboardDelete = (await (${FILL_CLEAR_FUNCTION}).call(this, keyboardClear)).keyboardDelete;
+              if (!(${FILL_EDITABLE_FUNCTION}).call(this) || (!keyboardDelete && (${FILL_VALUE_FUNCTION}).call(this) !== '')) {
                 return { reason: 'fill_target_changed', error: 'fill target changed while clearing' };
               }
             } else if (preparation.write === 'insert' && value !== '' && native && typeof this.selectionStart === 'number') {
               const end = this.value.length;
               this.setSelectionRange(end, end);
             }
-            return { ...preparation, focused: this.getRootNode().activeElement === this };
+            return { ...preparation, focused: this.getRootNode().activeElement === this, keyboardDelete };
           }`,
-            arguments: [{ value: params.value }, { value: clearBefore }],
+            arguments: [{ value: params.value }, { value: clearBefore }, { value: !!deps.human }],
             awaitPromise: true,
             returnByValue: true,
           },
@@ -1637,7 +1801,10 @@ export async function handleFill(
         return fallbackPrep.result.value;
       };
 
-      let cleared = step1.cleared;
+      // A selection made for a native Backspace only counts while the field keeps focus; otherwise the
+      // fallback preparation selects (or clears) again after focus is restored.
+      let keyboardDelete = step1.keyboardDelete === true && step1.focused;
+      let cleared = step1.cleared && (step1.keyboardDelete !== true || step1.focused);
       let usedCdpFocus = false;
       // Fallback path only when Step 1 could not finish preparation in-place
       // (e.g. DOM.focus fallback, contenteditable range placement, number/email
@@ -1681,6 +1848,7 @@ export async function handleFill(
           step1.before = prepVal.before;
           step1.expected = prepVal.expected;
           cleared = clearBefore;
+          keyboardDelete = prepVal.keyboardDelete === true && prepVal.focused;
 
           if (!prepVal.focused) {
             const restoreErr = await verifyRestoredFocus(step1.before);
@@ -1735,6 +1903,18 @@ export async function handleFill(
         }
       }
 
+      // Navegador Real: delete the text selected by the clear step with a real Backspace (trusted
+      // beforeinput/input) instead of a programmatic value reset with a synthetic input event.
+      if (keyboardDelete && deps.human) {
+        await pressKeyHumanly(
+          deps.human,
+          (p) => deps.cdp.send(target.tabId, "Input.dispatchKeyEvent", p),
+          BACKSPACE,
+          deps.signal,
+        );
+        if (throwIfAborted(deps.signal)) return { code: "cancelled", message: "fill aborted" };
+      }
+
       // Step 2: Core write.
       let valueAssigned = false;
       if (step1.write === "value") {
@@ -1764,9 +1944,19 @@ export async function handleFill(
           valueAssigned = assigned.result?.value === true;
         }
       } else if (params.value !== "") {
-        await deps.cdp.send(target.tabId, "Input.insertText", {
-          text: params.value.replace(/\r\n?/g, "\n"),
-        });
+        if (deps.human) {
+          await typeHumanly(
+            deps.human,
+            (p) => deps.cdp.send(target.tabId, "Input.dispatchKeyEvent", p),
+            params.value,
+            (text) => deps.cdp.send(target.tabId, "Input.insertText", { text }),
+            deps.signal,
+          );
+        } else {
+          await deps.cdp.send(target.tabId, "Input.insertText", {
+            text: params.value.replace(/\r\n?/g, "\n"),
+          });
+        }
       }
 
       if (throwIfAborted(deps.signal)) {
@@ -1791,6 +1981,8 @@ export async function handleFill(
               { value: step1.expected },
               { value: step1.isSensitive },
               { value: FILL_MAX_ACTUAL_VALUE_CHARS },
+              // Only text typed natively skips the synthetic change; value-assigned fields keep it.
+              { value: !(deps.human && step1.write === "insert" && params.value !== "") },
             ],
             awaitPromise: true,
             returnByValue: true,

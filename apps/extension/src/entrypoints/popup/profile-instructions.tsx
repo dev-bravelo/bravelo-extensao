@@ -49,12 +49,12 @@ export function ProfileInstructions({
   };
 
   return (
-    <div className="max-w-[55%] shrink-0">
+    <div>
       <Button
         type="button"
         variant="secondary"
         size="sm"
-        className="h-auto min-h-7 max-w-full whitespace-normal px-2.5 py-1 text-xs"
+        className="h-auto min-h-8 w-full whitespace-normal px-2.5 py-1 text-xs"
         disabled={!ready}
         title={t(ready ? "popup.profile.hint" : "popup.profile.unavailableHint")}
         onClick={() => void copy()}

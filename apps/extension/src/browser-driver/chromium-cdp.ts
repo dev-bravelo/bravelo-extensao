@@ -424,7 +424,17 @@ export interface ChromiumCdpOptions {
    * omits `idleDetachMs`); `<= 0` disables it.
    */
   idleDetachMs?: number;
+  /**
+   * Navegador Real: resolve DOM nodes into a per-frame isolated world (`DOM.resolveNode` without an explicit
+   * `executionContextId`), so the tools' internal `Runtime.callFunctionOn` scripts never run in the page's main
+   * world, where hooked DOM methods could observe them. Read on every resolution so the preference can change at
+   * runtime. Absent = upstream behavior (main world).
+   */
+  isolateNodeResolution?: () => boolean;
 }
+
+export const ISOLATED_NODE_WORLD = "navegador-real-nodes";
+const MAX_ISOLATED_WORLDS = 256;
 
 function sameRootDocumentSignature(
   before: RootDocumentSignature | undefined,
@@ -1055,6 +1065,19 @@ export class ChromiumCdp {
     signal?: AbortSignal,
   ): Promise<T> {
     signal?.throwIfAborted();
+    if (
+      method === "DOM.resolveNode" &&
+      this.options.isolateNodeResolution?.() &&
+      (params as { executionContextId?: unknown } | undefined)?.executionContextId === undefined
+    ) {
+      // Same isolated-world resolution as frame-addressed calls (root document of the tab).
+      return this.sendToFrame<T>(
+        { tabId, frameId: "", loaderId: "" },
+        method,
+        params,
+        signal ? { signal } : undefined,
+      );
+    }
     await this.waitForAttach(tabId, signal);
     signal?.throwIfAborted();
     // Do not let an ad-hoc focus-emulation teardown (e.g. from guarded input or
@@ -1139,6 +1162,123 @@ export class ChromiumCdp {
    * 3. Deterministically rejects with `StaleFrameHandleError` if the target frame navigated or underwent `document.open()` replacement.
    */
   async sendToFrame<T = unknown>(
+    handle: FrameDocumentHandle | FrameNodeHandle,
+    method: string,
+    params?: object,
+    guard?: CdpDispatchGuard,
+  ): Promise<T> {
+    if (
+      method !== "DOM.resolveNode" ||
+      !this.options.isolateNodeResolution?.() ||
+      (params as { executionContextId?: unknown } | undefined)?.executionContextId !== undefined
+    ) {
+      return this.sendToFrameCore<T>(handle, method, params, guard);
+    }
+    // Isolated node resolution: retry once with a fresh world when a cached context went stale; when no world can
+    // be created (unsupported target, closing frame), keep upstream behavior rather than failing the action.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const isolated = await this.isolatedWorldFor(handle, guard, attempt > 0).catch((error) => {
+        console.debug("[nr cdp] isolated world unavailable; resolving in the main world", error);
+        return undefined;
+      });
+      if (!isolated) break;
+      try {
+        return await this.sendToFrameCore<T>(
+          handle,
+          method,
+          { ...(params ?? {}), executionContextId: isolated.contextId },
+          guard,
+        );
+      } catch (error) {
+        const stale = /context/i.test(error instanceof Error ? error.message : String(error));
+        this.isolatedWorlds.delete(isolated.key);
+        if (!stale || attempt > 0) throw error;
+      }
+    }
+    return this.sendToFrameCore<T>(handle, method, params, guard);
+  }
+
+  private readonly isolatedWorlds = new Map<string, number>();
+
+  /**
+   * Navegador Real: execution context of this extension's isolated world in the tab's root document, for internal
+   * `Runtime.evaluate` probes (e.g. snapshot form state). Undefined when isolation is off or unavailable, so callers
+   * keep upstream behavior.
+   */
+  async isolatedContextId(tabId: number, signal?: AbortSignal): Promise<number | undefined> {
+    if (!this.options.isolateNodeResolution?.()) return undefined;
+    await this.waitForAttach(tabId, signal);
+    const root = { tabId, frameId: "", loaderId: "" };
+    const guard = signal ? { signal } : undefined;
+    const world = await this.isolatedWorldFor(root, guard, false).catch(() => undefined);
+    if (!world) return undefined;
+    // A cached context can outlive its document (no loaderId in the cache key yet); probe it and recreate once.
+    const alive = await this.sendToFrameCore<{ result?: { value?: unknown } }>(
+      root,
+      "Runtime.evaluate",
+      { expression: "1", contextId: world.contextId, returnByValue: true },
+      guard,
+    ).then(
+      () => true,
+      () => false,
+    );
+    if (alive) return world.contextId;
+    this.isolatedWorlds.delete(world.key);
+    return (await this.isolatedWorldFor(root, guard, true).catch(() => undefined))?.contextId;
+  }
+
+  /** Execution context of this extension's isolated world in the handle's frame document (cached per document). */
+  private async isolatedWorldFor(
+    handle: FrameDocumentHandle | FrameNodeHandle,
+    guard: CdpDispatchGuard | undefined,
+    fresh: boolean,
+  ): Promise<{ key: string; contextId: number } | undefined> {
+    // The caller's onDispatch belongs to its own command; helper reads must not report it early.
+    const helperGuard: CdpDispatchGuard | undefined = guard
+      ? {
+          ...(guard.signal ? { signal: guard.signal } : {}),
+          ...(guard.allowReattach !== undefined ? { allowReattach: guard.allowReattach } : {}),
+          ...(guard.attachmentId !== undefined ? { attachmentId: guard.attachmentId } : {}),
+        }
+      : undefined;
+    // A soft-detached or attaching tab is recoverable: wait for it, as any frame command would, instead of
+    // silently resolving in the main world.
+    let entry = this.tabs.get(handle.tabId);
+    if (entry?.kind !== "attached" && guard?.allowReattach !== false) {
+      await this.waitForAttach(handle.tabId, guard?.signal);
+      entry = this.tabs.get(handle.tabId);
+    }
+    if (entry?.kind !== "attached") return undefined;
+    let frameId = handle.frameId || entry.frameDiscovery.rootFrameId;
+    let loaderId = handle.loaderId || (frameId ? entry.frames.get(frameId)?.loaderId : undefined);
+    if (!frameId) {
+      // Root not discovered yet: read it from the same target.
+      const tree = await this.sendToFrameCore<{
+        frameTree?: { frame?: { id?: string; loaderId?: string } };
+      }>(handle, "Page.getFrameTree", {}, helperGuard);
+      frameId = tree.frameTree?.frame?.id;
+      loaderId = tree.frameTree?.frame?.loaderId;
+    }
+    if (!frameId) return undefined;
+    const key = `${handle.tabId}:${this.getAttachmentId(handle.tabId)}:${frameId}:${loaderId ?? ""}`;
+    const cached = fresh ? undefined : this.isolatedWorlds.get(key);
+    if (cached !== undefined) return { key, contextId: cached };
+    const world = await this.sendToFrameCore<{ executionContextId?: number }>(
+      handle,
+      "Page.createIsolatedWorld",
+      { frameId, worldName: ISOLATED_NODE_WORLD },
+      helperGuard,
+    );
+    if (typeof world.executionContextId !== "number") return undefined;
+    if (this.isolatedWorlds.size >= MAX_ISOLATED_WORLDS) {
+      const oldest = this.isolatedWorlds.keys().next().value;
+      if (oldest !== undefined) this.isolatedWorlds.delete(oldest);
+    }
+    this.isolatedWorlds.set(key, world.executionContextId);
+    return { key, contextId: world.executionContextId };
+  }
+
+  private async sendToFrameCore<T = unknown>(
     handle: FrameDocumentHandle | FrameNodeHandle,
     method: string,
     params?: object,

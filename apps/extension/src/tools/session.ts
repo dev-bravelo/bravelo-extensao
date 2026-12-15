@@ -1,8 +1,8 @@
 import { isControllerInfo } from "@/lib/controller-info";
 import {
-  DEFAULT_INTERACTION_PREFERENCES,
   type InteractionPreferenceStore,
   interactionPolicy,
+  UNREAD_INTERACTION_PREFERENCES,
 } from "@/lib/interaction-preferences";
 import { withTaskPreviewStop } from "@/lib/task-preview";
 import { type SessionManager, SessionStartCleanupError } from "@/session-manager/manager";
@@ -131,7 +131,7 @@ export async function handleSessionStart(
   }
   try {
     await deps.preferences?.readyOrFallback();
-    const prefs = deps.preferences?.get() ?? DEFAULT_INTERACTION_PREFERENCES;
+    const prefs = deps.preferences?.get() ?? UNREAD_INTERACTION_PREFERENCES;
     const minimized = !params.focused && prefs.openAgentWindowMinimized;
     const ctx = await manager.start(params.session_id, {
       controller: params.controller ?? undefined,

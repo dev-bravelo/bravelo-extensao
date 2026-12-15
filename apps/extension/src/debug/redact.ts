@@ -5,8 +5,10 @@ const SECRET =
   /^(?:authorization|proxy-authorization|cookie|set-cookie|password|passwd|pwd|secret|client[_-]?secret|(?:(?:access|refresh|id|auth|csrf|xsrf)[_-]?)?token|api[_-]?key|x-api-key|x-auth-token|x-csrf-token|x-xsrf-token|session[_-]?(?:id|key)|credentials?)$/i;
 // Exact vendor credential names. A generic `*token` suffix would also hide
 // pagination cursors such as pageToken (#555), so each name is listed.
+// Navegador Real: Shopee anti-fraud signatures and device token (x-sap-ri/x-sap-sec are per-request signatures,
+// af-ac-enc-sz-token is a session-wide encrypted device fingerprint); never keep them in captured evidence.
 const VENDOR_SECRET =
-  /^(?:private-token|x-goog-api-key|x-amz-security-token|ocp-apim-subscription-key|x-vault-token|x-access-token|x-csrftoken|x-shopify-access-token|x-hasura-admin-secret)$/i;
+  /^(?:private-token|x-goog-api-key|x-amz-security-token|ocp-apim-subscription-key|x-vault-token|x-access-token|x-csrftoken|x-shopify-access-token|x-hasura-admin-secret|x-sap-ri|x-sap-sec|af-ac-enc-dat|af-ac-enc-sz-token|af-ac-enc-id|x-sz-sdk-version|d-nonptcha-sync|sz-token)$/i;
 const MASK = "[redacted]";
 export const BODY_CHARS = 64 * 1024;
 export const URL_CHARS = 2048;

@@ -11,6 +11,7 @@ import {
   InteractionPreferenceStore,
   interactionPolicy,
   normalizeInteractionPreferences,
+  UNREAD_INTERACTION_PREFERENCES,
 } from "../interaction-preferences";
 
 describe("watchDaemonPort", () => {
@@ -204,7 +205,7 @@ describe("attachDaemonUpgradeNotice", () => {
     await f.setRecording(true);
     await f.update({ state: "connected", daemonUpgradeRequired: null });
     expect(f.action.setBadgeText).toHaveBeenLastCalledWith({ text: "REC" });
-    expect(f.action.setTitle).toHaveBeenLastCalledWith({ title: "BrowserSkill" });
+    expect(f.action.setTitle).toHaveBeenLastCalledWith({ title: "Bravelo" });
     expect(f.notifications.clear).toHaveBeenCalledWith("bsk-daemon-upgrade-required");
     await f.setRecording(false);
     expect(f.action.setBadgeText).toHaveBeenLastCalledWith({ text: "" });
@@ -315,13 +316,19 @@ describe("interaction preferences", () => {
     };
     const store = new InteractionPreferenceStore(storage);
     await store.readyOrFallback();
-    expect(store.get()).toEqual(DEFAULT_INTERACTION_PREFERENCES);
+    // Unknown choice keeps both prompts on; it is not the unattended install default.
+    expect(store.get()).toEqual(UNREAD_INTERACTION_PREFERENCES);
+    expect(store.get()).toMatchObject({ confirmTabBorrow: true, requestHelpEnabled: true });
     await expect(store.ready()).rejects.toThrow("read failed");
     await expect(
       store.set({
         confirmTabBorrow: false,
         requestHelpEnabled: false,
         openAgentWindowMinimized: false,
+        keepPageVisible: true,
+        humanInput: true,
+        antiBotBreaker: true,
+        isolatedPageScripts: true,
       }),
     ).rejects.toThrow("read failed");
     expect(storage.set).not.toHaveBeenCalled();
@@ -344,7 +351,11 @@ describe("interaction preferences", () => {
     expect(store.get()).toEqual({
       confirmTabBorrow: false,
       requestHelpEnabled: false,
-      openAgentWindowMinimized: false,
+      openAgentWindowMinimized: true,
+      keepPageVisible: true,
+      humanInput: true,
+      antiBotBreaker: true,
+      isolatedPageScripts: true,
     });
     expect(storage.get).toHaveBeenCalledTimes(2);
     expect(addListener).toHaveBeenCalledOnce();
@@ -362,6 +373,10 @@ describe("interaction preferences", () => {
       confirmTabBorrow: enabled,
       requestHelpEnabled: enabled,
       openAgentWindowMinimized: !enabled,
+      keepPageVisible: true,
+      humanInput: true,
+      antiBotBreaker: true,
+      isolatedPageScripts: true,
     };
     listener({ [INTERACTION_STORAGE_KEY]: { newValue: preferences } }, "local");
     await store.ready();
@@ -384,9 +399,13 @@ describe("interaction preferences", () => {
     reject(new Error("late failure"));
     await pending;
     expect(store.get()).toEqual({
-      confirmTabBorrow: true,
+      confirmTabBorrow: false,
       requestHelpEnabled: false,
-      openAgentWindowMinimized: false,
+      openAgentWindowMinimized: true,
+      keepPageVisible: true,
+      humanInput: true,
+      antiBotBreaker: true,
+      isolatedPageScripts: true,
     });
   });
 
@@ -407,36 +426,73 @@ describe("interaction preferences", () => {
     const store = new InteractionPreferenceStore(storage);
     await store.readyOrFallback();
     const retry = store.ready();
-    listener({ [INTERACTION_STORAGE_KEY]: { newValue: { confirmTabBorrow: false } } }, "local");
+    // The event must differ from the stale read (the defaults), or the test could not tell which one won.
+    listener({ [INTERACTION_STORAGE_KEY]: { newValue: { confirmTabBorrow: true } } }, "local");
     read({ [INTERACTION_STORAGE_KEY]: DEFAULT_INTERACTION_PREFERENCES });
     await retry;
     expect(store.get()).toEqual({
-      confirmTabBorrow: false,
-      requestHelpEnabled: true,
-      openAgentWindowMinimized: false,
+      confirmTabBorrow: true,
+      requestHelpEnabled: false,
+      openAgentWindowMinimized: true,
+      keepPageVisible: true,
+      humanInput: true,
+      antiBotBreaker: true,
+      isolatedPageScripts: true,
     });
     expect(addListener).toHaveBeenCalledOnce();
   });
 
-  it("keeps both prompts enabled and minimized windows off unless explicitly configured", () => {
+  it("starts unattended (no prompts, minimized windows) unless explicitly configured", () => {
+    expect(DEFAULT_INTERACTION_PREFERENCES).toMatchObject({
+      confirmTabBorrow: false,
+      requestHelpEnabled: false,
+      openAgentWindowMinimized: true,
+    });
     for (const value of [
       null,
       undefined,
       {},
-      { confirmTabBorrow: 0, requestHelpEnabled: "false", openAgentWindowMinimized: 1 },
+      {
+        confirmTabBorrow: 1,
+        requestHelpEnabled: "true",
+        openAgentWindowMinimized: 0,
+        keepPageVisible: 0,
+      },
     ]) {
       expect(normalizeInteractionPreferences(value)).toEqual(DEFAULT_INTERACTION_PREFERENCES);
     }
-    expect(normalizeInteractionPreferences({ confirmTabBorrow: false })).toEqual({
-      confirmTabBorrow: false,
-      requestHelpEnabled: true,
-      openAgentWindowMinimized: false,
-    });
-    expect(normalizeInteractionPreferences({ openAgentWindowMinimized: true })).toEqual({
+    expect(normalizeInteractionPreferences({ confirmTabBorrow: true })).toEqual({
       confirmTabBorrow: true,
-      requestHelpEnabled: true,
+      requestHelpEnabled: false,
       openAgentWindowMinimized: true,
+      keepPageVisible: true,
+      humanInput: true,
+      antiBotBreaker: true,
+      isolatedPageScripts: true,
     });
+    expect(normalizeInteractionPreferences({ openAgentWindowMinimized: false })).toEqual({
+      confirmTabBorrow: false,
+      requestHelpEnabled: false,
+      openAgentWindowMinimized: false,
+      keepPageVisible: true,
+      humanInput: true,
+      antiBotBreaker: true,
+      isolatedPageScripts: true,
+    });
+  });
+
+  it("keeps controlled pages visible unless explicitly turned off (Navegador Real)", () => {
+    expect(DEFAULT_INTERACTION_PREFERENCES.keepPageVisible).toBe(true);
+    for (const value of [null, undefined, {}, { keepPageVisible: 0 }, { keepPageVisible: "false" }])
+      expect(normalizeInteractionPreferences(value).keepPageVisible).toBe(true);
+    expect(normalizeInteractionPreferences({ keepPageVisible: false }).keepPageVisible).toBe(false);
+  });
+
+  it("uses human-like input unless explicitly turned off (Navegador Real)", () => {
+    expect(DEFAULT_INTERACTION_PREFERENCES.humanInput).toBe(true);
+    for (const value of [null, undefined, {}, { humanInput: 0 }, { humanInput: "false" }])
+      expect(normalizeInteractionPreferences(value).humanInput).toBe(true);
+    expect(normalizeInteractionPreferences({ humanInput: false }).humanInput).toBe(false);
   });
 
   it("a storage change wins over a stale initial read", async () => {
@@ -465,6 +521,10 @@ describe("interaction preferences", () => {
         confirmTabBorrow: false,
         requestHelpEnabled: false,
         openAgentWindowMinimized: true,
+        keepPageVisible: true,
+        humanInput: true,
+        antiBotBreaker: true,
+        isolatedPageScripts: true,
       }),
     ).rejects.toThrow("disk full");
     expect(store.get()).toEqual(DEFAULT_INTERACTION_PREFERENCES);
@@ -484,6 +544,10 @@ describe("interaction preferences", () => {
       confirmTabBorrow: false,
       requestHelpEnabled: true,
       openAgentWindowMinimized: false,
+      keepPageVisible: true,
+      humanInput: true,
+      antiBotBreaker: true,
+      isolatedPageScripts: true,
     });
     await vi.waitFor(() => expect(written).toBeDefined());
     listener(
@@ -493,6 +557,10 @@ describe("interaction preferences", () => {
             confirmTabBorrow: true,
             requestHelpEnabled: false,
             openAgentWindowMinimized: true,
+            keepPageVisible: true,
+            humanInput: true,
+            antiBotBreaker: true,
+            isolatedPageScripts: true,
           },
         },
       },
@@ -504,6 +572,10 @@ describe("interaction preferences", () => {
       confirmTabBorrow: true,
       requestHelpEnabled: false,
       openAgentWindowMinimized: true,
+      keepPageVisible: true,
+      humanInput: true,
+      antiBotBreaker: true,
+      isolatedPageScripts: true,
     });
   });
 

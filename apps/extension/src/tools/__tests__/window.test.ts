@@ -90,6 +90,26 @@ describe("handleWindowResize", () => {
     expect(f.windows.update).toHaveBeenCalledExactlyOnceWith(100, { width: 1280, height: 800 });
   });
 
+  it("maximizes the Agent Window when both sides are at the protocol maximum (Navegador Real)", async () => {
+    const sm = await makeManager();
+    const f = resizeFixture();
+    let state = "normal";
+    f.windows.update.mockImplementation(async (_id: number, info: Record<string, unknown>) => {
+      if (info.state === "maximized") {
+        state = "maximized";
+        f.state.bounds = { width: 1936, height: 1048 };
+      }
+    });
+    f.windows.get.mockImplementation(async () => ({ ...f.state.bounds, state }));
+    const result = await handleWindowResize(
+      sm,
+      { session_id: "aa11", width: 7680, height: 7680 },
+      f.deps,
+    );
+    expect(result).toEqual({ window_id: 100, width: 1936, height: 1048 });
+    expect(f.windows.update).toHaveBeenCalledExactlyOnceWith(100, { state: "maximized" });
+  });
+
   it("rejects an unknown session", async () => {
     const sm = await makeManager();
     const f = resizeFixture();
@@ -553,6 +573,10 @@ describe("handleSessionStart window size", () => {
       confirmTabBorrow,
       requestHelpEnabled,
       openAgentWindowMinimized: false,
+      keepPageVisible: true,
+      humanInput: true,
+      antiBotBreaker: true,
+      isolatedPageScripts: true,
     });
     const sm = new SessionManager({ agentWindow: fakeAgentWindow([100, 101]) });
     for (const unattended of [false, true]) {
@@ -576,6 +600,7 @@ describe("handleSessionStart window size", () => {
     });
     expect(aw.create).toHaveBeenCalledWith("about:blank", {
       size: { width: 1280, height: 800 },
+      minimized: true,
       excludeWindowIds: expect.any(Set),
     });
   });
@@ -589,6 +614,7 @@ describe("handleSessionStart window size", () => {
       interaction: { borrow_confirmation: "always", request_help: "enabled" },
     });
     expect(aw.create).toHaveBeenCalledWith("about:blank", {
+      minimized: true,
       excludeWindowIds: expect.any(Set),
     });
   });
@@ -603,6 +629,7 @@ describe("handleSessionStart window size", () => {
     });
     expect(aw.create).toHaveBeenCalledWith("about:blank", {
       focused: false,
+      minimized: true,
       excludeWindowIds: expect.any(Set),
     });
   });
@@ -614,6 +641,10 @@ describe("handleSessionStart window size", () => {
       confirmTabBorrow: true,
       requestHelpEnabled: true,
       openAgentWindowMinimized: true,
+      keepPageVisible: true,
+      humanInput: true,
+      antiBotBreaker: true,
+      isolatedPageScripts: true,
     });
     const aw = fakeAgentWindow([100, 101, 102]);
     const sm = new SessionManager({ agentWindow: aw });

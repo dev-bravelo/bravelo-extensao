@@ -4,6 +4,7 @@ import {
   type NativeClockSample,
   NativeInputClock,
   NativeInputClockError,
+  PROACTIVE_RECALIBRATION_MS,
 } from "../native-input-clock";
 import { sampleNativeInputClock } from "../native-input-probe";
 
@@ -86,6 +87,29 @@ describe("NativeInputClock", () => {
       "Native input clock calibration timed out",
     );
     expect(timedOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("recalibrates proactively once the calibration is older than the refresh window (Navegador Real)", async () => {
+    const sample = vi.fn(async () => null);
+    let now = 1_000;
+    const perf = vi.spyOn(performance, "now").mockImplementation(() => now);
+    const wall = vi
+      .spyOn(Date, "now")
+      .mockImplementation(() => 1_700_000_000_000 + Math.floor(now));
+    try {
+      const clock = new NativeInputClock(sample);
+      await clock.prepare();
+      now += PROACTIVE_RECALIBRATION_MS - 1;
+      await clock.prepare();
+      expect(sample).toHaveBeenCalledTimes(1);
+      now += 2;
+      const prepared = await clock.prepare();
+      expect(sample).toHaveBeenCalledTimes(2);
+      expect(() => prepared.assertValid()).not.toThrow();
+    } finally {
+      perf.mockRestore();
+      wall.mockRestore();
+    }
   });
 
   it("falls back to uncalibrated wall timestamps when the offscreen probe target is restricted", async () => {

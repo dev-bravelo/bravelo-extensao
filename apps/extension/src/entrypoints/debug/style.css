@@ -10,12 +10,12 @@ body,
 }
 
 .debug-workspace {
-  --debug-accent: #ae5e33;
-  --debug-tint: #f6eee6;
+  --debug-accent: #7c3aed;
+  --debug-tint: #f5f3ff;
 }
 @media (prefers-color-scheme: dark) {
   .debug-workspace {
-    --debug-accent: #e9a57e;
-    --debug-tint: #32291f;
+    --debug-accent: #a78bfa;
+    --debug-tint: #2e1065;
   }
 }

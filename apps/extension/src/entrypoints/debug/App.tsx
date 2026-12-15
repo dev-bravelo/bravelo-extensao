@@ -289,7 +289,7 @@ export function DebugApp() {
       <header className="border-b border-border/70 bg-card/70">
         <div className="mx-auto flex max-w-[1480px] flex-wrap items-center gap-4 px-6 py-5 lg:px-10">
           <img src="/icon/logo.png" width="28" height="28" alt="" />
-          <span className="text-sm font-semibold tracking-tight">BrowserSkill</span>
+          <span className="text-sm font-semibold tracking-tight">Bravelo</span>
           <span className="text-border">/</span>
           <span className="text-xs text-muted-foreground">{t("debug.title")}</span>
           {!isHistory && (

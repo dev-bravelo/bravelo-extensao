@@ -12,3 +12,9 @@ declare const __BSK_EXT_VERSION__: string;
  * setting the {@code BSK_DAEMON_WS_URL} environment variable.
  */
 declare const __BSK_DAEMON_WS_URL__: string;
+
+/** Navegador Real: unique id of this build (git describe + build time), compared with `nr-build.json` on disk. */
+declare const __NR_BUILD_ID__: string;
+
+/** Navegador Real: development builds post timing diagnostics to a collector on 127.0.0.1:47399. */
+declare const __NR_DIAG_COLLECTOR__: boolean;

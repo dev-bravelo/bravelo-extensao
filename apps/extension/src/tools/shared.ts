@@ -128,6 +128,8 @@ export interface CdpRunner {
   releaseBackgroundExecution(sessionId: string, tabId: number): Promise<void>;
   /** Resend this session's owned override, even when the applied-state cache reports it active. */
   restoreBackgroundExecution?(sessionId: string, tabId: number): Promise<void>;
+  /** Navegador Real: isolated-world context for internal probes; undefined keeps the main world. */
+  isolatedContextId?(tabId: number, signal?: AbortSignal): Promise<number | undefined>;
   trackSessionTab(sessionId: string, tabId: number): void;
   releaseSessionTab(sessionId: string, tabId: number): Promise<void>;
   onEvent(

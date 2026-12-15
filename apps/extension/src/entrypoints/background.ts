@@ -1,16 +1,20 @@
 import { i18n } from "@browser-skill/i18n";
 import { ChromiumCdp } from "@/browser-driver/chromium-cdp";
+import { setKeyboardPlatform } from "@/browser-driver/human-input";
 import { attachCooperation } from "@/cooperation/browser-bridge";
 import { LocalDebugArchive } from "@/debug/archive";
 import { attachDebugBridge } from "@/debug/bridge";
 import { DebugManager } from "@/debug/manager";
+import { AntiBotBreaker } from "@/lib/antibot-breaker";
 import { getAuditEnabled } from "@/lib/audit";
 import { attachAuditBridge } from "@/lib/audit-bridge";
 import { ConnectionController } from "@/lib/connection-controller";
 import { watchDaemonConnection } from "@/lib/daemon-connection-preference";
 import { attachDaemonUpgradeNotice } from "@/lib/daemon-upgrade-notice";
+import { answerRunningBuild, startDiskBuildWatcher } from "@/lib/disk-build-watcher";
 import { startHeartbeat } from "@/lib/heartbeat";
 import {
+  defaultStorage,
   getConnectionEnabled,
   getOrCreateInstanceId,
   setConnectionEnabled as persistConnectionEnabled,
@@ -34,6 +38,7 @@ import {
 } from "@/lib/overlay-bridge";
 import { nextOverlayVersion } from "@/lib/overlay-version";
 import { POPUP_PORT_NAME, type PopupInbound, type PopupOutbound } from "@/lib/popup-bridge";
+import { applyWhenIdle } from "@/lib/profile-name";
 import { recordFrameCoordinator } from "@/lib/recording/frame-coordinator";
 import {
   ensureOverlayInjected,
@@ -190,6 +195,7 @@ export default defineBackground(() => {
   });
   attachAuditBridge(controller, transport);
   const cdp = new ChromiumCdp(undefined, {
+    isolateNodeResolution: () => interactionPreferences.get().isolatedPageScripts,
     onDocumentChanged: (tabId) => {
       sessions.invalidateTabRefs(tabId);
       cooperation.invalidate(tabId);
@@ -451,6 +457,15 @@ export default defineBackground(() => {
   chrome.tabs.onActivated.addListener((activeInfo) => {
     pushOverlayStateForAgentWindow(activeInfo.windowId);
   });
+  // Navegador Real: record a site's bot-verification page as soon as any tab lands on it, so the breaker pauses
+  // page-changing tools on that site for every session (even when no tool was running).
+  const antiBotBreaker = new AntiBotBreaker(defaultStorage());
+  chrome.tabs.onUpdated.addListener((_tabId, changeInfo) => {
+    if (!changeInfo.url || !interactionPreferences.get().antiBotBreaker) return;
+    void antiBotBreaker.observe(changeInfo.url).catch((error) => {
+      console.debug("[nr antibot] could not record a verification page", error);
+    });
+  });
   chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
     if (changeInfo.status !== "complete") return;
     if (typeof tab.windowId !== "number") return;
@@ -594,6 +609,14 @@ export default defineBackground(() => {
     cdp,
     recording: recordDeps,
     onSessionsChanged: onOverlaySessionStateChanged,
+    onProfileNamed: async (name) => {
+      await setLabel(name);
+      applyWhenIdle(
+        async (operation) =>
+          dispatcher.inflightAbortControllers.size === 0 && dispatcher.runWhenIdle(operation),
+        () => controller.refreshLabel(),
+      );
+    },
     onBrowserControlResumed,
     onAgentTabClaimed: (tabId, windowId) => {
       void injectCooperationAllFrames(tabId)
@@ -629,6 +652,15 @@ export default defineBackground(() => {
     }),
   });
   dispatcher.start();
+  // Navegador Real: pick up a locally deployed build without a click on chrome://extensions (unpacked installs).
+  startDiskBuildWatcher(() => dispatcher.inflightAbortControllers.size > 0);
+  answerRunningBuild();
+  // Navegador Real: native key codes only where they match the OS (Windows); see human-input.ts.
+  if (typeof chrome.runtime?.getPlatformInfo === "function")
+    void chrome.runtime
+      .getPlatformInfo()
+      .then((info) => setKeyboardPlatform(info.os))
+      .catch(() => {});
   if (typeof chrome.notifications?.onClicked?.addListener === "function") {
     attachBorrowNotificationClickHandler({
       onClicked: chrome.notifications.onClicked,

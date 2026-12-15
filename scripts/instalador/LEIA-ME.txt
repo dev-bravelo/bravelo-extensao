@@ -1,0 +1,33 @@
+﻿EXTENSÃO BRAVELO (antes Navegador Real) - canal de distribuição (Windows e macOS)
+=======================================================
+
+Extensão própria do Chrome usada pelos agentes de IA para operar sites logados no seu Chrome, com
+gestos de pessoa. Baseada no BrowserSkill (Tencent, licença MIT: ver LICENSE.txt dentro do zip).
+
+INSTALAR (uma vez por máquina)
+  Windows: botão direito em instalar-navegador-real.ps1 -> "Executar com o PowerShell"
+           (ou: powershell -ExecutionPolicy Bypass -File instalar-navegador-real.ps1)
+  macOS:   no Terminal, dentro desta pasta: bash instalar-navegador-real.sh
+
+  Depois, no Chrome, no perfil que vai usar: chrome://extensions -> Modo do desenvolvedor -> "Carregar sem
+  compactação" -> colar o caminho que o instalador copiou:
+    Windows: %LOCALAPPDATA%\navegador-real\extensao
+    macOS:   ~/Library/Application Support/navegador-real/extensao   (no seletor: Cmd+Shift+G e colar)
+  Conferir o ID imjcggnmmnfpfadmifaabjbolbhokbaj.
+
+  Também precisa do bsk (CLI/serviço do navegador): ver README do repositório github.com/dev-bravelo/bravelo-extensao.
+
+ATUALIZAR
+  Sozinho, de hora em hora: tarefa "Navegador Real - atualizar" (Windows) ou launchd com.navegador-real.atualizar (macOS).
+  Na hora:
+    Windows: powershell -ExecutionPolicy Bypass -File %LOCALAPPDATA%\navegador-real\atualizar-navegador-real.ps1
+    macOS:   bash ~/Library/Application\ Support/navegador-real/atualizar-navegador-real.sh
+  Registro: atualizar.log na mesma pasta de dados.
+
+NÃO REMOVA a extensão para atualizar: remover apaga as preferências e o pareamento com o serviço bsk.
+
+ARQUIVOS DESTE CANAL
+  latest.json                    versão atual (build, commit, hash do zip)
+  navegador-real-<build>.zip     a extensão (com SHA256SUMS e LICENSE.txt)
+  instalar/atualizar (.ps1)      Windows
+  instalar/atualizar (.sh)       macOS

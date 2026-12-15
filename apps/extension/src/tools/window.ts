@@ -50,10 +50,13 @@ function clearUnconfirmed(ctx: SessionContext, tabId: number): void {
   unconfirmed.get(ctx)?.delete(tabId);
 }
 
+/** Navegador Real: width and height both at the protocol maximum mean "maximize the Agent Window". */
+export const MAXIMIZE_SENTINEL = 7680;
+
 /** The browser can accept an update but constrain its resulting bounds. */
 export interface WindowResizeApi {
-  get(windowId: number): Promise<WindowBounds>;
-  update(windowId: number, updateInfo: Size): Promise<unknown>;
+  get(windowId: number): Promise<WindowBounds & { state?: string }>;
+  update(windowId: number, updateInfo: Size | { state: "maximized" }): Promise<unknown>;
 }
 
 export const chromeWindowResizeApi: WindowResizeApi = {
@@ -193,6 +196,46 @@ export async function handleWindowResize(
           "Inspect the tab's visibility and viewport emulation before trying another resize.",
       },
     };
+
+  // Navegador Real: the protocol only carries width/height. The maximum on both axes means "maximize": a plain
+  // width/height update keeps the window's position (it ended half off-screen) and is not a real maximize.
+  if (requested.width >= MAXIMIZE_SENTINEL && requested.height >= MAXIMIZE_SENTINEL) {
+    let sent = false;
+    try {
+      const maximize = () => {
+        sent = true;
+        clearUnconfirmed(ctx, target.tabId);
+        return deps.windows.update(ctx.agentWindowId, { state: "maximized" });
+      };
+      await (deps.cdp.runBrowserMutation ? deps.cdp.runBrowserMutation(maximize) : maximize());
+      const wait =
+        deps.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+      for (let attempt = 0; attempt <= 20; attempt++) {
+        if (signal?.aborted)
+          return {
+            code: "cancelled",
+            message: "window_resize aborted after the window update",
+            data: { effect_state: "unknown" },
+          };
+        const win = await deps.windows.get(ctx.agentWindowId);
+        const bounds = size(win);
+        if ((win as { state?: string }).state === "maximized" && bounds)
+          return { window_id: ctx.agentWindowId, ...bounds };
+        if (attempt < 20) await wait(50);
+      }
+      return {
+        code: "protocol_error",
+        message: "Window maximize was sent, but the browser does not report a maximized window.",
+        data: { reason: "window_resize_constrained", effect_state: "committed" },
+      };
+    } catch (error) {
+      return {
+        code: "protocol_error",
+        message: error instanceof Error ? error.message : String(error),
+        data: { effect_state: sent ? "unknown" : "none" },
+      };
+    }
+  }
 
   let dispatched = false;
   try {

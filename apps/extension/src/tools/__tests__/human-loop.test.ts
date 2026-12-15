@@ -164,6 +164,10 @@ describe("handleRequestHelp", () => {
       confirmTabBorrow: true,
       requestHelpEnabled: false,
       openAgentWindowMinimized: false,
+      keepPageVisible: true,
+      humanInput: true,
+      antiBotBreaker: true,
+      isolatedPageScripts: true,
     });
     const deps = baseDeps({ preferences });
     expect(await handleRequestHelp(fakeManager("abcd", 99, 5), baseParams(), deps)).toMatchObject({
@@ -185,6 +189,10 @@ describe("handleRequestHelp", () => {
       confirmTabBorrow: true,
       requestHelpEnabled: enabled,
       openAgentWindowMinimized: false,
+      keepPageVisible: true,
+      humanInput: true,
+      antiBotBreaker: true,
+      isolatedPageScripts: true,
     }));
     let respond!: (value: unknown) => void;
     const deps = baseDeps({
@@ -227,6 +235,10 @@ describe("handleRequestHelp", () => {
       confirmTabBorrow: true,
       requestHelpEnabled: enabled,
       openAgentWindowMinimized: false,
+      keepPageVisible: true,
+      humanInput: true,
+      antiBotBreaker: true,
+      isolatedPageScripts: true,
     }));
     vi.spyOn(preferences, "subscribe").mockImplementation((listener) => {
       changed = () => listener(preferences.get());
@@ -271,6 +283,10 @@ describe("handleRequestHelp", () => {
       confirmTabBorrow: true,
       requestHelpEnabled: enabled,
       openAgentWindowMinimized: false,
+      keepPageVisible: true,
+      humanInput: true,
+      antiBotBreaker: true,
+      isolatedPageScripts: true,
     }));
     vi.spyOn(preferences, "subscribe").mockImplementation((listener) => {
       changed = () => listener(preferences.get());

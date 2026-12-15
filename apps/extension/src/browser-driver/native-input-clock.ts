@@ -59,6 +59,8 @@ const PROBE_PRECISION_MS = 0.25;
 // is a subset of each sample's interval, keeping midpoint error `<= 1.0ms` (`< INPUT_CLOCK_PRECISION_MS = 1.5ms`).
 const MAX_SAMPLE_SPAN_MS = 0.5;
 const MAX_CALIBRATION_ATTEMPTS = 3;
+/** Navegador Real: recalibrate once the calibration is this old, far from the 60 s limit and from clock drift. */
+export const PROACTIVE_RECALIBRATION_MS = 15_000;
 
 function reading(): Reading {
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -177,7 +179,15 @@ export class NativeInputClock {
   }
 
   async prepare(): Promise<NativeInputTimestamp> {
-    if (this.calibration && !sameClock(this.calibration.reference, reading())) this.invalidate();
+    const now = reading();
+    // Navegador Real: a calibration close to its 60 s limit (or drifting) can expire during a slow page preparation
+    // and refuse the event at dispatch ("input clock changed"). Refresh it well before that.
+    if (
+      this.calibration &&
+      (!sameClock(this.calibration.reference, now) ||
+        now.ticks - this.calibration.reference.ticks > PROACTIVE_RECALIBRATION_MS)
+    )
+      this.invalidate();
     if (!this.calibration) {
       if (!this.pending) {
         const pending = this.calibrate().finally(() => {

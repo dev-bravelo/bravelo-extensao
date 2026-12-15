@@ -1,7 +1,17 @@
+import { createHumanInput, type HumanInput } from "@/browser-driver/human-input";
 import type { CooperationController } from "@/cooperation/controller";
 import type { DebugManager, DebugTicket } from "@/debug/manager";
+import {
+  AntiBotBreaker,
+  antiBotGatedUrl,
+  antiBotRefusal,
+  isAntiBotDestinationTool,
+  isAntiBotGated,
+} from "@/lib/antibot-breaker";
+import { defaultStorage } from "@/lib/instance-id";
 import type { InteractionPreferenceStore } from "@/lib/interaction-preferences";
 import { OVERLAY_AUTOMATION_BYPASS } from "@/lib/overlay-bridge";
+import { requestedProfileName } from "@/lib/profile-name";
 import { sendTabMessageBounded } from "@/lib/runtime-content-scripts";
 import { ScreenshotExports } from "@/long-screenshot/exports";
 import {
@@ -139,6 +149,8 @@ export interface TabRemovedEvent {
 }
 
 export interface DispatcherDeps {
+  /** Navegador Real: the agent named this browser (see lib/profile-name.ts). */
+  onProfileNamed?: (name: string) => Promise<void>;
   cooperation?: CooperationController;
   video?: VideoManager;
   debug?: DebugManager;
@@ -195,6 +207,7 @@ export class ToolDispatcher {
   private readonly cdp?: DispatcherCdpRunner;
   private readonly recording?: RecordRuntimeDeps;
   private readonly onSessionsChanged?: () => void | Promise<void>;
+  private readonly onProfileNamed?: (name: string) => Promise<void>;
   private readonly cooperation?: CooperationController;
   private readonly onBrowserControlResumed?: (sessionId: string) => void;
   private readonly onAgentTabClaimed?: (tabId: number, windowId: number) => void;
@@ -211,6 +224,10 @@ export class ToolDispatcher {
   private readonly hoverBypassTabs = new Map<number, string>();
   private readonly hoverLatches = new Map<number, HoverLatch>();
   private readonly downloadGate = new DownloadConcurrencyGate();
+  /** Navegador Real: pointer positions survive across actions so paths start where the last one ended. */
+  private readonly humanInput = createHumanInput();
+  /** Navegador Real: lazily created (production only) anti-bot breaker backed by chrome.storage.local. */
+  private antiBotBreaker?: AntiBotBreaker;
   private readonly activeDialogOperations = new Map<
     string,
     { request: RequestFrame; operationId: string }
@@ -229,7 +246,17 @@ export class ToolDispatcher {
   private readonly inflightSessionStarts = new Set<string>();
   private readonly requestSessions = new Map<string, string>();
 
+  /**
+   * Human input for pointer/keyboard tools. Only with a preference store (production): dispatcher tests that build
+   * no store keep upstream's exact CDP sequences.
+   */
+  private human(): HumanInput | undefined {
+    if (!this.interactionPreferences) return undefined;
+    return this.interactionPreferences.get().humanInput ? this.humanInput : undefined;
+  }
+
   constructor(deps: DispatcherDeps) {
+    this.onProfileNamed = deps.onProfileNamed;
     this.cooperation = deps.cooperation;
     this.video = deps.video;
     this.debug = deps.debug;
@@ -968,6 +995,9 @@ export class ToolDispatcher {
       if (!cdp) return { code: "unsupported", message: "observe requires CDP" };
       const hoverScope = await this.resolveHoverLatchScope(params);
       throwIfDispatchAborted(signal);
+      // Hover probing teleports the pointer onto elements and off-screen; the human model forgets every known
+      // position so the next path starts from a fresh entry point instead of a stale one.
+      if (params.probe_hover === true) this.humanInput.pointer.clear();
       return this.withHoverReassert(
         params,
         () =>
@@ -996,6 +1026,13 @@ export class ToolDispatcher {
     },
     "tool.navigate": async (params, { signal, cdp }) => {
       if (!cdp) return { code: "unsupported", message: "navigate requires CDP" };
+      const asked =
+        this.onProfileNamed && requestedProfileName(params?.url, chrome.runtime.getURL("/"));
+      if (asked && "error" in asked) return { code: "invalid_params", message: asked.error };
+      if (asked) {
+        await this.onProfileNamed?.(asked.name);
+        params = { ...params, url: "about:blank" };
+      }
       return this.withHoverReleaseForRequest(
         params,
         () =>
@@ -1061,6 +1098,7 @@ export class ToolDispatcher {
             signal,
             bypassOverlay,
             onInputSent,
+            human: this.human(),
           }),
         { releaseAfter: true },
         signal,
@@ -1074,6 +1112,7 @@ export class ToolDispatcher {
         signal,
         bypassOverlay: (tabId, enabled) => this.setHoverBypass(params.session_id, tabId, enabled),
         keepOverlayBypassAfterHover: true,
+        human: this.human(),
       });
       return this.rememberHover(params.session_id, result);
     },
@@ -1104,6 +1143,7 @@ export class ToolDispatcher {
             ...(this.windowsApi ? { windowsApi: this.windowsApi } : {}),
             signal,
             bypassOverlay,
+            human: this.human(),
           }),
         { releaseAfter: true },
         signal,
@@ -1137,7 +1177,13 @@ export class ToolDispatcher {
       if (!cdp) return { code: "unsupported", message: "fill requires CDP" };
       return this.withHoverReleaseForRequest(
         params,
-        () => handleFill(this.sessions, params, { cdp, tabsApi: chromeTabsApi, signal }),
+        () =>
+          handleFill(this.sessions, params, {
+            cdp,
+            tabsApi: chromeTabsApi,
+            signal,
+            human: this.human(),
+          }),
         signal,
       );
     },
@@ -1203,7 +1249,13 @@ export class ToolDispatcher {
     },
     "tool.evaluate": async (params, { signal, cdp }) => {
       if (!cdp) return { code: "unsupported", message: "evaluate requires CDP" };
-      return handleEvaluate(this.sessions, params, { cdp, tabsApi: chromeTabsApi, signal });
+      return handleEvaluate(this.sessions, params, {
+        cdp,
+        tabsApi: chromeTabsApi,
+        signal,
+        // Production isolates scripts unless the preference is off; `"use main world";` opts back in.
+        ...(this.interactionPreferences?.get().isolatedPageScripts ? { isolatedWorld: true } : {}),
+      });
     },
     "tool.wait_for_navigation": async (params, { signal, cdp }) => {
       if (!cdp) return { code: "unsupported", message: "wait_for_navigation requires CDP" };
@@ -1518,6 +1570,22 @@ export class ToolDispatcher {
     const sessionCdp = this.cdpForSession(sessionId);
     const run = (cdp = sessionCdp, operationSignal = signal, completionSignal = operationSignal) =>
       this.invokeTool(req, operationSignal, onInputSent, cdp, completionSignal);
+    // Navegador Real: the anti-bot breaker runs before auto-borrow, cooperation preparation and background
+    // execution, so a refused action has no side effect at all (no tab moved, no focus lease taken). Tools it
+    // can never refuse keep upstream's exact (synchronous) dispatch path.
+    if (!this.interactionPreferences?.get().antiBotBreaker || !isAntiBotGated(req.method))
+      return this.invokeAfterGate(req, signal, sessionCdp, run);
+    return this.antiBotGate(req).then((refusal) =>
+      refusal ? refusal : this.invokeAfterGate(req, signal, sessionCdp, run),
+    );
+  }
+
+  private invokeAfterGate(
+    req: ToolRequest,
+    signal: AbortSignal,
+    sessionCdp: ReturnType<ToolDispatcher["cdpForSession"]>,
+    run: () => Promise<unknown>,
+  ): Promise<unknown> {
     // Modal control uses cached authority checks, without blocked renderer preparation.
     if (TOOL_POLICIES[req.method].cooperation === "dialog") return run();
     const dispatchMain = (): Promise<unknown> => {
@@ -1573,6 +1641,38 @@ export class ToolDispatcher {
     if (preparationError) return preparationError;
 
     return this.handlers[req.method](req.params, { signal, onInputSent, cdp, completionSignal });
+  }
+
+  /**
+   * Navegador Real: refuse page-changing tools on a site whose tab recently landed on its bot-verification page.
+   * Production only (needs the preference store); never blocks reads.
+   */
+  private async antiBotGate(req: ToolRequest): Promise<RpcError | undefined> {
+    if (!this.interactionPreferences?.get().antiBotBreaker || !isAntiBotGated(req.method)) return;
+    const params = req.params as { session_id?: string; tab_id?: number; url?: unknown };
+    const ctx = params.session_id ? this.sessions.get(params.session_id) : undefined;
+    if (!ctx) return;
+    let currentUrl: string | undefined;
+    if (!isAntiBotDestinationTool(req.method)) {
+      // An explicit tab may still be a user tab awaiting auto-borrow: read its URL without claiming it.
+      if (typeof params.tab_id === "number") {
+        currentUrl = await chromeTabsApi
+          .get(params.tab_id)
+          .then((tab) => tab.url)
+          .catch(() => undefined);
+      } else {
+        const target = await resolveTargetTab(this.sessions, ctx, undefined, chromeTabsApi).catch(
+          () => undefined,
+        );
+        if (!target || isRpcError(target)) return;
+        currentUrl = target.url;
+      }
+    }
+    const url = antiBotGatedUrl(req.method, params, currentUrl);
+    if (!url) return;
+    this.antiBotBreaker ??= new AntiBotBreaker(defaultStorage());
+    const trip = await this.antiBotBreaker.check(url).catch(() => undefined);
+    return trip ? antiBotRefusal(trip) : undefined;
   }
 
   private async setHoverBypass(sessionId: string, tabId: number, enabled: boolean): Promise<void> {
@@ -1666,6 +1766,10 @@ export class ToolDispatcher {
             type: "mouseMoved",
             x: latch.x,
             y: latch.y,
+          })
+          .then(() => {
+            // Keep the human pointer model in sync with where the hover latch put the pointer.
+            this.humanInput.pointer.set(latch.tabId, { x: latch.x, y: latch.y });
           })
           .catch((err) => {
             console.debug("[bsk dispatcher] hover reassert failed", err);

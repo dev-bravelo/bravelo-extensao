@@ -25,3 +25,12 @@ evals/browser/agents.local.json
 # Environment
 .env.local
 .env.*.local
+
+# Navegador Real: resultados da bancada antirrobo
+evals/stealth/results/
+
+# Skill dos agentes: arquivo de trava que o bsk deixa na pasta da skill
+integracoes/skill/.bsk.lock
+
+# Skill dos agentes: perfis do Chrome desta máquina (modelo em perfis.exemplo.tsv)
+integracoes/skill/perfis.tsv

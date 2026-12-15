@@ -1,4 +1,5 @@
 import { inspectVomLine } from "@browser-skill/vom";
+import { diag, round } from "@/lib/nr-diag";
 import { injectCooperationAllFrames } from "@/lib/runtime-content-scripts";
 import {
   isAgentControlledTab,
@@ -639,46 +640,66 @@ export class CooperationController implements ControlAuthority {
     const authorityRevision = state.authorityRevision;
     const epoch = state.epoch;
     const inputDeadline = Math.min(deadline, Date.now() + 25000);
+    // Navegador Real: how long the refresh and the wait for pending/scrolling frames take (real-site debugging).
+    const tStart = performance.now();
     await this.refresh(state, input, false, replyTimeoutMs, signal);
+    const tRefreshed = performance.now();
+    let waitedFor = "";
     let waited = false;
-    while (
-      !state.held &&
-      !state.stopped &&
-      !this.humanActive(state) &&
-      !state.interruption?.signal.aborted &&
-      [...state.frames.values()].some(
-        (frame) => frame.pending || (coordinateInput && frame.scrolling),
-      )
-    ) {
-      signal.throwIfAborted();
-      if (Date.now() >= inputDeadline)
-        throw new ActionCheckError({
-          ...actionError(
-            "input_not_ready",
-            "The page input gesture has not finished",
-            "precondition",
-            "Wait for the gesture to finish before choosing another action.",
-          ),
-          code: "timeout",
-        });
-      await new Promise<void>((resolve) =>
-        setTimeout(resolve, Math.min(25, inputDeadline - Date.now())),
-      );
-      signal.throwIfAborted();
-      await this.refresh(state, undefined, false, replyTimeoutMs, signal);
-      waited = true;
-    }
-    if (waited && input) {
-      if (
-        !this.humanActive(state) &&
+    try {
+      while (
         !state.held &&
         !state.stopped &&
-        !signal.aborted &&
+        !this.humanActive(state) &&
         !state.interruption?.signal.aborted &&
-        state.authorityRevision === authorityRevision &&
-        state.epoch === epoch
-      )
-        await this.refresh(state, input, false, replyTimeoutMs, signal);
+        [...state.frames.values()].some(
+          (frame) => frame.pending || (coordinateInput && frame.scrolling),
+        )
+      ) {
+        signal.throwIfAborted();
+        if (!waitedFor) {
+          const frames = [...state.frames.values()];
+          waitedFor = `pending=${frames.filter((f) => f.pending).length},scrolling=${frames.filter((f) => coordinateInput && f.scrolling).length},frames=${frames.length}`;
+        }
+        if (Date.now() >= inputDeadline)
+          throw new ActionCheckError({
+            ...actionError(
+              "input_not_ready",
+              "The page input gesture has not finished",
+              "precondition",
+              "Wait for the gesture to finish before choosing another action.",
+            ),
+            code: "timeout",
+          });
+        await new Promise<void>((resolve) =>
+          setTimeout(resolve, Math.min(25, inputDeadline - Date.now())),
+        );
+        signal.throwIfAborted();
+        await this.refresh(state, undefined, false, replyTimeoutMs, signal);
+        waited = true;
+      }
+      if (waited && input) {
+        if (
+          !this.humanActive(state) &&
+          !state.held &&
+          !state.stopped &&
+          !signal.aborted &&
+          !state.interruption?.signal.aborted &&
+          state.authorityRevision === authorityRevision &&
+          state.epoch === epoch
+        )
+          await this.refresh(state, input, false, replyTimeoutMs, signal);
+      }
+    } finally {
+      const tEnd = performance.now();
+      diag("prepareFrames", {
+        method,
+        input: input?.type,
+        refreshMs: round(tRefreshed - tStart),
+        waitMs: round(tEnd - tRefreshed),
+        ...(waitedFor ? { waitedFor } : {}),
+        frames: state.frames.size,
+      });
     }
   }
   private changed(state: TabState) {
@@ -2055,11 +2076,25 @@ export class CooperationController implements ControlAuthority {
       params.capture_id !== undefined ||
       params.image_x !== undefined ||
       params.image_y !== undefined;
+    // Navegador Real: leaving the page, scrolling and pressing a key pick nothing
+    // out of what was observed, so a live page (clock, counter, chat) must not
+    // refuse them. The control context still guards the document, the user's
+    // control and, for a key, the focused element. Supplying an observation_id
+    // keeps asking for the whole page.
+    const positional =
+      targetPolicy &&
+      params.observation_id === undefined &&
+      (isNavigationAction ||
+        (!visual &&
+          !primaryTarget?.ref &&
+          !primaryTarget?.selector &&
+          (req.method === "tool.wheel" || req.method === "tool.press")));
     // Authorized by the control context plus explicit checks, not by a strict
     // observation of the whole page.
     const targeted =
       targetPolicy &&
       (scopedScript ||
+        positional ||
         (policy.domTargeted &&
           !visual &&
           !!(primaryTarget?.ref || primaryTarget?.selector) &&
@@ -2078,6 +2113,8 @@ export class CooperationController implements ControlAuthority {
     // All of them in brief, so the caller can judge whether they matter to it.
     let observedSummary: ObservedChanges | undefined;
     let nativeInputStarted = false;
+    /** Navegador Real: the first mouseMoved of a human pointer path already ran the full preparation. */
+    let pointerPathPrepared = false;
     const context = targetPolicy && !targeted ? state.baseline : state.context;
     const rootFrameId = context?.evidence?.rootFrameId;
     const mainDocumentRef = (ref: string) => {
@@ -2096,6 +2133,7 @@ export class CooperationController implements ControlAuthority {
     let mainDocumentAction =
       targeted &&
       (scopedScript ||
+        (positional && isNavigationAction) ||
         (mainDocumentTarget(primaryTarget) &&
           (req.method !== "tool.drag" || mainDocumentTarget(params.target)))) &&
       expectations.every(({ target }) => !/^@?e\d+$/.test(target) || mainDocumentRef(target));
@@ -2769,6 +2807,12 @@ export class CooperationController implements ControlAuthority {
           prepare: async (input, method, stepParams) => {
             const completing = boundObjectCompletion(input, method, stepParams);
             assert(completing);
+            // Navegador Real: a human pointer path sends many mouseMoved events per action. Only the first one
+            // pays the full frame refresh and decision check; the rest keep the authority assert above. The
+            // press (pointerdown) still runs the full preparation below.
+            const pointerMove =
+              method === "Input.dispatchMouseEvent" && stepParams?.type === "mouseMoved";
+            if (pointerMove && pointerPathPrepared && !nativeInputStarted) return;
             if (
               (targeted || completing) &&
               isInternalActionStep(input, method, req.method === "tool.evaluate")
@@ -2804,6 +2848,7 @@ export class CooperationController implements ControlAuthority {
                 await verifyExpectations();
               }
             }
+            if (pointerMove) pointerPathPrepared = true;
           },
           finishInput: async (input) => {
             // Retire only this command's one-shot text expectation. A late

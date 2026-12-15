@@ -33,7 +33,7 @@ export function ControlGlow() {
           inset: 0,
           zIndex: 2147483646,
           pointerEvents: "none",
-          boxShadow: "inset 0 0 20px 4px rgba(249,115,22,0.25)",
+          boxShadow: "inset 0 0 20px 4px rgba(124,58,237,0.25)",
         }}
       >
         <div
@@ -42,7 +42,7 @@ export function ControlGlow() {
           style={{
             position: "absolute",
             inset: 0,
-            boxShadow: "inset 0 0 40px 8px rgba(249,115,22,0.5)",
+            boxShadow: "inset 0 0 40px 8px rgba(124,58,237,0.5)",
             opacity: 0,
           }}
         />

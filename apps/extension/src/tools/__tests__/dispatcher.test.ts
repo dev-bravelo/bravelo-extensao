@@ -464,6 +464,7 @@ describe("ToolDispatcher", () => {
 
     expect(create).toHaveBeenCalledWith("about:blank", {
       focused: false,
+      minimized: true,
       excludeWindowIds: expect.any(Set),
     });
   });
@@ -480,6 +481,7 @@ describe("ToolDispatcher", () => {
     await flushMicrotasks();
     expect(create).toHaveBeenCalledWith("about:blank", {
       incognito: true,
+      minimized: true,
       excludeWindowIds: expect.any(Set),
     });
     expect(sessions.get("private")?.incognito).toBe(true);
@@ -2312,6 +2314,98 @@ describe("implicit auto-borrow when confirmTabBorrow is false", () => {
     }
   });
 
+  it("anti-bot breaker refuses before auto-borrow, cooperation and any CDP command (Navegador Real)", async () => {
+    const shopTab = {
+      id: 8,
+      windowId: 200,
+      index: 2,
+      active: true,
+      url: "https://seller.shopee.com.br/portal",
+    } as chrome.tabs.Tab;
+    const tabs = new Map<number, chrome.tabs.Tab>([
+      [7, { id: 7, windowId: 100, index: 0, active: true, url: "about:blank" } as chrome.tabs.Tab],
+      [8, shopTab],
+    ]);
+    const move = vi.fn();
+    const local: Record<string, unknown> = {
+      nr_antibot_breaker: {
+        shopee: {
+          scope: "shopee",
+          url: "https://shopee.com.br/verify/traffic/error",
+          trippedAt: Date.now(),
+          until: Date.now() + 3_600_000,
+        },
+      },
+    };
+    vi.stubGlobal("chrome", {
+      runtime: { lastError: undefined },
+      storage: {
+        onChanged: { addListener: vi.fn() },
+        local: {
+          get: vi.fn((key: string, done: (items: Record<string, unknown>) => void) =>
+            done({ [key]: local[key] }),
+          ),
+          set: vi.fn((items: Record<string, unknown>, done: () => void) => {
+            Object.assign(local, items);
+            done();
+          }),
+        },
+      },
+      tabs: {
+        get: vi.fn(async (tabId: number) => {
+          const t = tabs.get(tabId);
+          if (!t) throw new Error(`tab ${tabId} not found`);
+          return t;
+        }),
+        query: vi.fn(async () => [...tabs.values()]),
+        move,
+        update: vi.fn(),
+      },
+    });
+    const { transport, sent, deliver } = fakeTransport();
+    const sessions = new SessionManager({
+      agentWindow: {
+        create: vi.fn(async () => ({ windowId: 100, initialTabIds: [7] })),
+        remove: vi.fn(async () => {}),
+        ensureActiveTab: vi.fn(async () => 7),
+      },
+    });
+    await sessions.start("aa11");
+    const cdp = {
+      send: vi.fn(async <T>() => ({}) as T),
+      detachSession: vi.fn(async () => {}),
+      acquireBackgroundExecution: vi.fn(async () => {}),
+    };
+    const dispatcher = new ToolDispatcher({
+      transport,
+      sessions,
+      cdp: stubDispatcherCdp(cdp),
+      interactionPreferences: makePreferenceStore(false),
+    });
+    dispatcher.start();
+    try {
+      deliver(makeRequest("tool.click", { session_id: "aa11", tab_id: 8, selector: "#buy" }));
+      deliver({
+        id: "r-new-tab",
+        method: "tool.tab_create",
+        params: { session_id: "aa11", url: "https://seller.shopee.com.br/portal/marketing" },
+      });
+      await vi.waitFor(() => expect(sent).toHaveLength(2));
+      for (const reply of sent)
+        expect(reply).toMatchObject({
+          error: {
+            code: "permission_denied",
+            data: { breaker: "antibot", effect_state: "none", scope: "shopee" },
+          },
+        });
+      expect(move).not.toHaveBeenCalled();
+      expect(cdp.send).not.toHaveBeenCalled();
+      expect(cdp.acquireBackgroundExecution).not.toHaveBeenCalled();
+    } finally {
+      dispatcher.stop();
+    }
+  });
+
   it("does not auto-borrow when confirmTabBorrow is true or for passive reads", async () => {
     const tabs = new Map<number, chrome.tabs.Tab>([
       [7, { id: 7, windowId: 100, index: 0, active: true, url: "about:blank" } as chrome.tabs.Tab],
@@ -2958,7 +3052,12 @@ describe("implicit auto-borrow when confirmTabBorrow is false", () => {
       deliver({
         id: "post-write-err",
         method: "tool.evaluate",
-        params: { session_id: "aa99", expression: "mutate()", unverified: true, context_id: ctxId },
+        params: {
+          session_id: "aa99",
+          expression: '"use main world"; mutate()',
+          unverified: true,
+          context_id: ctxId,
+        },
       });
       await vi.waitFor(() => expect(sent).toHaveLength(2));
       expect(sent[1]).toMatchObject({
@@ -2977,7 +3076,12 @@ describe("implicit auto-borrow when confirmTabBorrow is false", () => {
       deliver({
         id: "pre-invoke-cancel",
         method: "tool.evaluate",
-        params: { session_id: "aa99", expression: "never()", unverified: true, context_id: ctxId },
+        params: {
+          session_id: "aa99",
+          expression: '"use main world"; never()',
+          unverified: true,
+          context_id: ctxId,
+        },
       });
       await vi.waitFor(() => expect(sent).toHaveLength(3));
       expect(sent[2]).toMatchObject({
@@ -3009,7 +3113,7 @@ describe("implicit auto-borrow when confirmTabBorrow is false", () => {
         method: "tool.evaluate",
         params: {
           session_id: "aa99",
-          expression: "inFlight()",
+          expression: '"use main world"; inFlight()',
           unverified: true,
           context_id: nextCtxId,
         },

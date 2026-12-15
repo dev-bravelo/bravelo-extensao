@@ -1,0 +1,52 @@
+# Validação manual dos scripts de instalação/atualização num macOS real (bash 3.2, plutil, ditto, shasum).
+# Só roda à mão (`gh workflow run mac-scripts`): minutos de macOS custam 10x no plano do GitHub.
+# Gera uma release de produção no Mac, publica num canal temporário, instala (sem launchd: o runner não tem sessão
+# gráfica) e testa atualização, recusa de hash e recusa de outra extensão.
+name: mac-scripts
+
+on:
+  workflow_dispatch:
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Release e canal temporário
+        run: |
+          node scripts/nr-release.mjs
+          node scripts/nr-publish.mjs --canal "$RUNNER_TEMP/canal"
+          ls -la "$RUNNER_TEMP/canal"
+      - name: Ferramentas do macOS
+        run: |
+          /bin/bash --version | head -n 1
+          for t in plutil ditto shasum curl; do command -v "$t"; done
+      - name: Instalar, atualizar e recusar (bash 3.2 do sistema)
+        run: |
+          set -u
+          export NR_DATA_DIR="$RUNNER_TEMP/dados"
+          C="$RUNNER_TEMP/canal"
+          /bin/bash "$C/instalar-navegador-real.sh" --sem-tarefa --sem-abrir
+          P="$NR_DATA_DIR/extensao"
+          test -f "$P/manifest.json"
+          (cd "$P" && grep -v ' nr-build.json$' SHA256SUMS | shasum -a 256 -c --quiet)
+          U="$NR_DATA_DIR/atualizar-navegador-real.sh"
+          /bin/bash "$U" | grep -q "Ja esta na versao"
+          echo '{"build":"velha"}' > "$P/nr-build.json"; rm "$P/diag.html"
+          /bin/bash "$U" | grep -q "atualizado: velha"
+          test -f "$P/diag.html"
+          O="$RUNNER_TEMP/outra"; mkdir -p "$O"; echo '{"name":"Outra","key":"abc"}' > "$O/manifest.json"
+          if /bin/bash "$U" --pasta "$O"; then echo "deveria recusar outra extensao"; exit 1; fi
+          cp "$C/latest.json" "$C/latest.bak"
+          sed -i '' 's/"sha256": "[0-9a-f]*"/"sha256": "0000"/' "$C/latest.json"
+          echo '{"build":"x"}' > "$P/nr-build.json"
+          if /bin/bash "$U"; then echo "deveria recusar hash errado"; exit 1; fi
+          mv "$C/latest.bak" "$C/latest.json"
+          echo "ok: instalar, atualizar e recusas no macOS"

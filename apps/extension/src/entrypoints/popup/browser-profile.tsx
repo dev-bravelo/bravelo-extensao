@@ -3,9 +3,8 @@ import { Button, Input, Label } from "@browser-skill/ui";
 import { RiPencilLine } from "@remixicon/react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { SHORT_INSTANCE_ID_PATTERN } from "@/lib/instance-id";
+import { MAX_LABEL_LENGTH } from "@/lib/profile-name";
 import { ProfileInstructions } from "./profile-instructions";
-
-const MAX_LABEL_LENGTH = 48;
 
 export function BrowserProfile({
   label,
@@ -118,8 +117,8 @@ export function BrowserProfile({
         </>
       ) : (
         <>
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0 flex-1">
+          <div className="space-y-2">
+            <div className="min-w-0">
               <p className="text-[11px] text-muted-foreground">{t("popup.profile.title")}</p>
               <div className="flex min-w-0 items-center gap-1">
                 <span className="truncate text-sm font-medium" title={label || undefined}>

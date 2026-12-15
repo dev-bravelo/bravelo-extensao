@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><title>gravador</title>
+<style>body{font:14px sans-serif;margin:0}#area{padding:40px;height:1600px}button{padding:18px 36px;font-size:18px;margin:160px 0 0 420px}input{font-size:18px;margin:40px 0 0 420px;display:block}pre{font-size:10px}</style>
+</head>
+<body>
+<div id="area">
+  <button id="tb">Clique aqui</button>
+  <input id="ti" placeholder="digite">
+  <pre id="out"></pre>
+</div>
+<script>
+  // Gravador de eventos: registra o que um antirrobô veria (isTrusted, tempos, coordenadas, deslocamento, coalescidos,
+  // foco, visibilidade, rAF, temporizadores, duas abas da mesma origem e chamadas de script no mundo da página).
+  const L = [];
+  let raf = 0;
+  (function tick() { raf++; requestAnimationFrame(tick); })();
+  const st = () => ({ foco: document.hasFocus(), vis: document.visibilityState, ow: outerWidth, oh: outerHeight });
+  const rec = (e) => L.push({ t: Math.round(performance.now()), type: e.type, trusted: e.isTrusted,
+    cx: e.clientX, cy: e.clientY, sx: e.screenX, sy: e.screenY, mx: e.movementX, my: e.movementY, key: e.key, code: e.code,
+    co: e.getCoalescedEvents ? e.getCoalescedEvents().length : undefined,
+    pr: e.pressure, bt: e.buttons, dt0: e.detail, dy: e.deltaY, dm: e.deltaMode, ...st() });
+  ['mousemove','pointermove','pointerrawupdate','mouseover','pointerdown','mousedown','pointerup','mouseup','click','focus','blur',
+   'keydown','keypress','beforeinput','input','keyup','wheel','scroll','visibilitychange'].forEach(t => document.addEventListener(t, rec, true));
+  // Armadilhas no mundo da página: esta página nunca chama estes métodos, então qualquer chamada registrada vem de um
+  // script de automação rodando no mundo principal (como um site anti-robô faria, envolvendo protótipos).
+  const hook = (proto, name) => {
+    const orig = proto[name];
+    if (typeof orig !== 'function') return;
+    proto[name] = function (...args) { L.push({ t: Math.round(performance.now()), type: 'hook', name }); return orig.apply(this, args); };
+  };
+  hook(Element.prototype, 'getBoundingClientRect');
+  hook(Element.prototype, 'getClientRects');
+  hook(Element.prototype, 'scrollIntoView');
+  hook(HTMLElement.prototype, 'focus');
+  hook(HTMLInputElement.prototype, 'setSelectionRange');
+  hook(HTMLInputElement.prototype, 'select');
+  hook(Document.prototype, 'getElementsByClassName');
+  const valueDesc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  Object.defineProperty(HTMLInputElement.prototype, 'value', { ...valueDesc,
+    get() { L.push({ t: Math.round(performance.now()), type: 'hook', name: 'value.get' }); return valueDesc.get.call(this); },
+    set(v) { L.push({ t: Math.round(performance.now()), type: 'hook', name: 'value.set' }); return valueDesc.set.call(this, v); } });
+  // Duas abas da mesma origem: cada documento anuncia seu estado; o registro mostra quantos "com foco" ao mesmo tempo.
+  const bc = new BroadcastChannel('nr-bancada'); const peers = {};
+  const me = Math.random().toString(36).slice(2, 8);
+  bc.onmessage = (m) => { peers[m.data.id] = m.data; };
+  setInterval(() => { const s = { id: me, foco: document.hasFocus(), vis: document.visibilityState, t: Date.now() }; peers[me] = s; bc.postMessage(s);
+    const vivos = Object.values(peers).filter((p) => Date.now() - p.t < 1500);
+    L.push({ t: Math.round(performance.now()), type: 'peers', n: vivos.length, comFoco: vivos.filter((p) => p.foco).length }); }, 700);
+  addEventListener('focus', rec); addEventListener('blur', rec); addEventListener('scroll', rec);
+  let last = performance.now();
+  setInterval(() => { const now = performance.now(); L.push({ t: Math.round(now), type: 'heartbeat', raf, dt: Math.round(now - last), ...st() }); last = now; }, 500);
+  setInterval(() => { fetch('/log', { method: 'POST', body: JSON.stringify(L) }).catch(() => {}); }, 1000);
+</script>
+</body>
+</html>

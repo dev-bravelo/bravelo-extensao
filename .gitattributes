@@ -1,3 +1,7 @@
+# Navegador Real: scripts de shell rodam no macOS (CRLF quebra o bash); os de PowerShell ficam em CRLF.
+*.sh text eol=lf
+/scripts/instalador/*.ps1 text eol=crlf
+
 # Historical test snapshots must retain their original bytes on Windows.
 /crates/bsk-cli/tests/fixtures/legacy-skills/*.md text eol=lf
 
@@ -8,3 +12,8 @@
 /evals/browser/skills/browserskill-release-test/assets/fixtures/*.vtt text eol=lf
 /evals/browser/skills/browserskill-release-test/assets/fixtures/*.wav -text
 /evals/browser/skills/browserskill-release-test/assets/fixtures/*.mp4 -text
+
+# Skill dos agentes (integracoes/skill): os mesmos bytes em toda máquina, para um checkout no Windows não reescrever
+# os arquivos. LF em todo texto (o PowerShell lê LF; os .ps1 guardam a marca UTF-8 do início); imagem e outro
+# binário ficam como estão.
+/integracoes/skill/** text=auto eol=lf

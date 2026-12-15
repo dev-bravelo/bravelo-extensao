@@ -86,7 +86,11 @@ export function App() {
       : null;
   const daemonVersion = snapshot.handshake?.version ?? daemonUpgrade?.daemonVersion ?? "—";
   const daemonProtocol = snapshot.handshake?.protocol_version ?? "—";
-  const extensionVersion = snapshot.extensionVersion || "—";
+  // Bravelo's own version, from the manifest; the snapshot carries the BrowserSkill base version `bsk` sees.
+  const extensionVersion =
+    (typeof chrome !== "undefined" ? chrome.runtime?.getManifest?.()?.version : undefined) ||
+    snapshot.extensionVersion ||
+    "—";
   const instanceId = snapshot.instanceId || "—";
 
   const copyInstanceId = async () => {
@@ -178,12 +182,7 @@ export function App() {
             onClick={() => setView("features")}
             data-slot="popup-launcher"
           >
-            <img
-              src={functionIconUrl}
-              alt=""
-              className="size-6 opacity-35 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
-              data-slot="popup-launcher-icon"
-            />
+            <img src={functionIconUrl} alt="" className="size-6" data-slot="popup-launcher-icon" />
           </Button>
         )}
       </header>
@@ -376,11 +375,11 @@ export function App() {
               <button
                 key={feature.id}
                 type="button"
-                className="flex w-full items-center gap-3 rounded-xl border border-border/80 bg-card/60 px-3 py-2.5 text-left transition-colors hover:bg-card/80"
+                className="flex w-full items-center gap-3 rounded-xl border border-border/80 bg-card/60 px-3 py-2.5 text-left transition-colors hover:border-primary/40 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                 onClick={() => setView(feature.id)}
                 data-slot={`popup-feature-${feature.id}`}
               >
-                <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                <Icon className="size-4 shrink-0 text-primary" aria-hidden />
                 <span className="min-w-0 flex-1">
                   <span className="block text-xs font-medium text-foreground">
                     {t(feature.titleKey)}

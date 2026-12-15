@@ -5,6 +5,12 @@ import {
   type FrameNodeHandle,
   toRootFrameHandle,
 } from "@/browser-driver/frame-handles";
+import {
+  type HumanInput,
+  humanTiming,
+  moveHumanly,
+  wheelNotches,
+} from "@/browser-driver/human-input";
 import type { SessionContext, SessionManager } from "@/session-manager/manager";
 import type { RpcError, WheelParams, WheelResult } from "@/transport/types";
 import { attachDialogs, markDialogCursor } from "./dialogs";
@@ -32,6 +38,8 @@ export interface WheelDeps {
   signal?: AbortSignal;
   /** Temporarily disable the Agent Window overlay's input blocker. */
   bypassOverlay?: (tabId: number, enabled: boolean) => Promise<void>;
+  /** Navegador Real: human pointer path and 100 px wheel notches. Absent = upstream single wheel event. */
+  human?: HumanInput;
 }
 
 interface WheelPoint {
@@ -39,6 +47,50 @@ interface WheelPoint {
   y: number;
   usedRef?: string;
   usedSelector?: string;
+}
+
+const SETTLE_POLL_MS = 60;
+const SETTLE_STABLE_READS = 3;
+const SETTLE_MAX_MS = 1500;
+
+/**
+ * Navegador Real: wait until the page stops scrolling after human wheel notches (position of the element under the
+ * pointer and the window scroll offsets unchanged for a few reads, at most 1.5 s). Reads run in the extension's
+ * isolated world when available, so the page cannot observe them; any read failure ends the wait.
+ */
+export async function waitForScrollSettle(
+  cdp: CdpRunner,
+  tabId: number,
+  point: { x: number; y: number },
+  signal?: AbortSignal,
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<void> {
+  const contextId = await cdp.isolatedContextId?.(tabId, signal).catch(() => undefined);
+  // Without an isolated world the reads would run where the page can see them: wait a typical smooth-scroll instead.
+  if (contextId === undefined) {
+    await sleep(400);
+    return;
+  }
+  const expression = `(() => { const e = document.elementFromPoint(${point.x}, ${point.y}); const r = e && e.getBoundingClientRect(); return [scrollX, scrollY, r ? r.top : 0, r ? r.left : 0].join(","); })()`;
+  const started = Date.now();
+  let last: string | undefined;
+  let stable = 0;
+  while (Date.now() - started < SETTLE_MAX_MS) {
+    if (signal?.aborted) return;
+    const reply = await cdp
+      .send<{ result?: { value?: unknown } }>(tabId, "Runtime.evaluate", {
+        expression,
+        returnByValue: true,
+        contextId,
+      })
+      .catch(() => undefined);
+    const value = typeof reply?.result?.value === "string" ? reply.result.value : undefined;
+    if (value === undefined) return;
+    stable = value === last ? stable + 1 : 0;
+    if (stable >= SETTLE_STABLE_READS - 1) return;
+    last = value;
+    await sleep(SETTLE_POLL_MS);
+  }
 }
 
 export async function handleWheel(
@@ -188,23 +240,55 @@ export async function handleWheel(
           await deps.bypassOverlay(target.tabId, true);
         }
         const modifiers = modifiersBitfield(params.modifiers);
-        await cdp.send(target.tabId, "Input.dispatchMouseEvent", {
-          type: "mouseMoved",
-          x: point.x,
-          y: point.y,
-          modifiers,
-        });
+        const human = deps.human;
+        if (human) {
+          await moveHumanly(
+            human,
+            target.tabId,
+            point,
+            (p) => cdp.send(target.tabId, "Input.dispatchMouseEvent", p),
+            { modifiers },
+            deps.signal,
+          );
+        } else {
+          await cdp.send(target.tabId, "Input.dispatchMouseEvent", {
+            type: "mouseMoved",
+            x: point.x,
+            y: point.y,
+            modifiers,
+          });
+        }
         // markSent checks cancellation/deadline. Dispatch directly so a second
         // guard cannot reject between recording the attempt and sending the wheel.
         input.markSent();
-        await deps.cdp.send(target.tabId, "Input.dispatchMouseEvent", {
-          type: "mouseWheel",
-          x: point.x,
-          y: point.y,
-          deltaX,
-          deltaY,
-          modifiers,
-        });
+        if (human) {
+          // A real wheel turns in fixed notches with small pauses; one large delta is a tell.
+          const ys = wheelNotches(deltaY);
+          const xs = wheelNotches(deltaX);
+          const n = Math.max(ys.length, xs.length, 1);
+          for (let i = 0; i < n; i++) {
+            if (i > 0) await human.sleep(humanTiming.wheelGapMs(human.rng), deps.signal);
+            await deps.cdp.send(target.tabId, "Input.dispatchMouseEvent", {
+              type: "mouseWheel",
+              x: point.x,
+              y: point.y,
+              deltaX: xs[i] ?? 0,
+              deltaY: ys[i] ?? 0,
+              modifiers,
+            });
+          }
+          // Smooth scrolling keeps moving after the last notch; the next action would aim at a moving target.
+          await waitForScrollSettle(deps.cdp, target.tabId, point, deps.signal);
+        } else {
+          await deps.cdp.send(target.tabId, "Input.dispatchMouseEvent", {
+            type: "mouseWheel",
+            x: point.x,
+            y: point.y,
+            deltaX,
+            deltaY,
+            modifiers,
+          });
+        }
         // Wheel acknowledgement precedes compositor scrolling. Keep the hidden renderer
         // awake until its resulting frame is available, then restore focus.
         if (input.hidden) await waitForInputPaint(cdp, target.tabId, deps.signal, deadline);

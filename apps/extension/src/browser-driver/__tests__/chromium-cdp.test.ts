@@ -13,6 +13,7 @@ import {
   DEBUGGER_ATTACH_FENCE_WAIT_MS,
   DEBUGGER_ATTACH_TIMEOUT_MS,
   DEFAULT_IDLE_DETACH_MS,
+  ISOLATED_NODE_WORLD,
 } from "../chromium-cdp";
 import { CdpReadTimeoutError, READ_TIMEOUT_MS } from "../command-deadline";
 import { StaleFrameHandleError, toRootFrameHandle } from "../frame-handles";
@@ -1592,6 +1593,83 @@ describe("ChromiumCdp", () => {
   });
 });
 
+describe("isolated node resolution (Navegador Real)", () => {
+  function isolationFixture(isolate: boolean) {
+    const { api } = fakeApi();
+    let nextContext = 500;
+    let staleOnce = false;
+    const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+    vi.mocked(api.sendCommand).mockImplementation(async (_target, method, params) => {
+      calls.push({ method, params: (params ?? {}) as Record<string, unknown> });
+      if (method === "Page.getFrameTree")
+        return { frameTree: { frame: { id: "main", loaderId: "L1" } } };
+      if (method === "Page.createIsolatedWorld") return { executionContextId: ++nextContext };
+      if (method === "DOM.resolveNode") {
+        if (staleOnce) {
+          staleOnce = false;
+          throw new Error("Cannot find context with specified id");
+        }
+        return { object: { objectId: "obj" } };
+      }
+      return {};
+    });
+    const cdp = new ChromiumCdp(api, { isolateNodeResolution: () => isolate });
+    return { cdp, calls, makeStale: () => (staleOnce = true) };
+  }
+
+  it("resolves nodes into one cached isolated world per document", async () => {
+    const f = isolationFixture(true);
+    try {
+      await f.cdp.ensureAttached(4);
+      await f.cdp.sendToFrame(toRootFrameHandle(4), "DOM.resolveNode", { backendNodeId: 7 });
+      await f.cdp.sendToFrame(toRootFrameHandle(4), "DOM.resolveNode", { backendNodeId: 8 });
+      const worlds = f.calls.filter((c) => c.method === "Page.createIsolatedWorld");
+      expect(worlds).toHaveLength(1);
+      expect(worlds[0]!.params).toEqual({ frameId: "main", worldName: ISOLATED_NODE_WORLD });
+      const resolves = f.calls.filter((c) => c.method === "DOM.resolveNode");
+      expect(resolves.map((c) => c.params.executionContextId)).toEqual([501, 501]);
+    } finally {
+      f.cdp.dispose();
+    }
+  });
+
+  it("recreates the world once when the cached context went stale", async () => {
+    const f = isolationFixture(true);
+    try {
+      await f.cdp.ensureAttached(4);
+      await f.cdp.sendToFrame(toRootFrameHandle(4), "DOM.resolveNode", { backendNodeId: 7 });
+      f.makeStale();
+      await f.cdp.sendToFrame(toRootFrameHandle(4), "DOM.resolveNode", { backendNodeId: 7 });
+      const resolves = f.calls.filter((c) => c.method === "DOM.resolveNode");
+      expect(resolves.map((c) => c.params.executionContextId)).toEqual([501, 501, 502]);
+    } finally {
+      f.cdp.dispose();
+    }
+  });
+
+  it("keeps an explicit context and upstream behavior when isolation is off", async () => {
+    const on = isolationFixture(true);
+    const off = isolationFixture(false);
+    try {
+      await on.cdp.ensureAttached(4);
+      await on.cdp.sendToFrame(toRootFrameHandle(4), "DOM.resolveNode", {
+        backendNodeId: 7,
+        executionContextId: 9,
+      });
+      expect(on.calls.some((c) => c.method === "Page.createIsolatedWorld")).toBe(false);
+      await off.cdp.ensureAttached(4);
+      await off.cdp.sendToFrame(toRootFrameHandle(4), "DOM.resolveNode", { backendNodeId: 7 });
+      expect(off.calls.some((c) => c.method === "Page.createIsolatedWorld")).toBe(false);
+      expect(off.calls.find((c) => c.method === "DOM.resolveNode")!.params).not.toHaveProperty(
+        "executionContextId",
+      );
+    } finally {
+      on.cdp.dispose();
+      off.cdp.dispose();
+    }
+  });
+});
+
 describe("document-bound references", () => {
   it.each([
     "send",
@@ -2615,7 +2693,10 @@ describe("idle soft-detach and immediate close/return detach", () => {
     }
   });
 
-  it("soft-detaches after 75s idle following cooperative open -> navigate -> action flow without retaining backgroundExecution", async () => {
+  it.each([
+    false,
+    true,
+  ])("cooperative open -> navigate -> action with keepPageVisible=%s: lease and 75s idle soft-detach", async (keepPageVisible) => {
     vi.useFakeTimers();
     const { api, onEvent } = fakeApi();
     vi.mocked(api.sendCommand).mockImplementation(async (_target, method) => {
@@ -2665,13 +2746,15 @@ describe("idle soft-detach and immediate close/return detach", () => {
 
     const cdp = new ChromiumCdp(api, { idleDetachMs: DEFAULT_IDLE_DETACH_MS });
     try {
-      // Production `ToolDispatcher` + `CooperationController` wraps session CDP via `guardedRunner`,
-      // stripping `acquireBackgroundExecution` on cooperative tabs.
+      // Production `ToolDispatcher` + `CooperationController` wraps session CDP via `guardedRunner`.
+      // Upstream (keepPageVisible=false) strips `acquireBackgroundExecution` on cooperative tabs;
+      // Navegador Real keeps it so the page stays visible and the debugger stays attached.
       const cooperativeRunner = guardedRunner(
         sessionCdpRunner(cdp, ctx.sessionId, () => sessions.has(ctx.sessionId)),
         {
           prepare: async () => {},
           dispatch: () => {},
+          keepBackgroundExecution: keepPageVisible,
         },
       );
       const signal = new AbortController().signal;
@@ -2690,7 +2773,7 @@ describe("idle soft-detach and immediate close/return detach", () => {
       currentUrl = "https://app.test/";
       expect(navResult).toMatchObject({ tab_id: 49 });
       expect(cdp.isAttached(49)).toBe(true);
-      expect(cdp.ownsBackgroundExecution(ctx.sessionId, 49)).toBe(false);
+      expect(cdp.ownsBackgroundExecution(ctx.sessionId, 49)).toBe(keepPageVisible);
 
       // 2. Cooperative action (`tool.click` path through `prepareBackgroundExecution` + `sendGuarded`).
       const prepErr = await prepareBackgroundExecution(
@@ -2711,14 +2794,25 @@ describe("idle soft-detach and immediate close/return detach", () => {
         { type: "mouseMoved", x: 10, y: 10 },
         { signal },
       );
-      expect(cdp.ownsBackgroundExecution(ctx.sessionId, 49)).toBe(false);
+      expect(cdp.ownsBackgroundExecution(ctx.sessionId, 49)).toBe(keepPageVisible);
 
-      // 3. After 75s idle, Guard 3 (`backgroundExecution`) is clear so `chrome.debugger` soft-detaches!
+      // 3. After 75s idle: without the lease `chrome.debugger` soft-detaches (the debugger bar flickers and
+      // the page goes hidden); with the lease it stays attached and the page stays visible.
       await vi.advanceTimersByTimeAsync(DEFAULT_IDLE_DETACH_MS - 1);
       expect(api.detach).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
-      expect(api.detach).toHaveBeenCalledExactlyOnceWith({ tabId: 49 });
-      expect(cdp.isAttached(49)).toBe(false);
+      if (keepPageVisible) {
+        expect(api.detach).not.toHaveBeenCalled();
+        expect(cdp.isAttached(49)).toBe(true);
+        expect(api.sendCommand).toHaveBeenCalledWith(
+          { tabId: 49 },
+          "Emulation.setFocusEmulationEnabled",
+          { enabled: true },
+        );
+      } else {
+        expect(api.detach).toHaveBeenCalledExactlyOnceWith({ tabId: 49 });
+        expect(cdp.isAttached(49)).toBe(false);
+      }
     } finally {
       cdp.dispose();
     }

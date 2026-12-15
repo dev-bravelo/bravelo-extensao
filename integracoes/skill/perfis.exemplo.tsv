@@ -1,0 +1,5 @@
+# Modelo do registro de perfis do Chrome. Copie para perfis.tsv, nesta pasta, e troque a linha de exemplo pelos seus,
+# sem o "# " do começo.
+# O perfis.tsv é de cada máquina e não vai para o Git. Como preencher: seção "Registro de perfis" do SKILL.md.
+# apelido	perfil no Chrome	sistema (macos, windows ou linux)	harness	observação
+# Loja	Pessoa 1	macos	todos	padrão quando o usuário não diz o perfil

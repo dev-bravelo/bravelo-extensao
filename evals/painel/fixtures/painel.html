@@ -1,0 +1,22 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Painel de teste</title>
+<style>body{font:14px sans-serif;margin:16px}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:4px 8px}.lk{color:#06c;cursor:pointer}.mask{position:fixed;inset:0;background:#0006;display:flex;align-items:center;justify-content:center;z-index:9}.box{background:#fff;padding:24px;min-width:320px;position:relative}.x{position:absolute;right:8px;top:4px;cursor:pointer}.gaveta{position:fixed;right:0;top:0;bottom:0;width:420px;background:#fff;border-left:1px solid #999;padding:16px;z-index:5}.btn{display:inline-block;border:1px solid #888;padding:4px 10px;cursor:pointer;margin:4px}</style>
+<body><header>Oferta acaba em <b id="relogio">0</b> · Loja: <span id="loja">Loja Teste</span></header>
+<div><input id="busca" placeholder="Buscar produto"><button id="filtrar">Confirmar</button></div>
+<h1>Produtos da campanha</h1><table><thead><tr><th>Produto</th><th>ID do produto</th><th>Preço</th><th>Estoque</th><th>Ação</th></tr></thead><tbody id="tb"></tbody></table>
+<div id="pag"></div><div id="raiz"></div><p id="aviso"></p>
+<script>
+// Estado que o teste confere no fim: só muda com evento confiável, como num painel com antirrobô.
+const estado={salvos:[],naoConfiaveis:0,pagina:1};window.__estado=estado;
+for(const t of ['click','input','keydown'])addEventListener(t,e=>{if(!e.isTrusted)estado.naoConfiaveis++},true);
+let n=0;setInterval(()=>{relogio.textContent=(++n/10).toFixed(1)+' s'},100);
+const q=new URLSearchParams(location.search),porPagina=+(q.get('linhas')||10);
+const prods=Array.from({length:porPagina*3},(_,i)=>({nome:'Camiseta Modelo '+String(i+1).padStart(2,'0'),id:9000+i,preco:(29.9+i).toFixed(2).replace('.',','),est:i%7}));
+function tabela(){tb.innerHTML='';for(const p of prods.slice((estado.pagina-1)*porPagina,estado.pagina*porPagina)){const tr=document.createElement('tr');tr.innerHTML=`<td>${p.nome}</td><td>${p.id}</td><td>R$ ${p.preco}</td><td>${p.est}</td><td><span class="lk">Editar</span></td>`;tr.querySelector('.lk').addEventListener('click',()=>gaveta(p));tb.append(tr)}
+pag.innerHTML='';for(const i of [1,2,3]){const s=document.createElement('span');s.className='btn';s.textContent=i;s.addEventListener('click',()=>{setTimeout(()=>{estado.pagina=i;tabela()},400)});pag.append(s)}}
+function gaveta(p){const niveis=[];const g=document.createElement('div');g.className='gaveta';raiz.replaceChildren(g);
+const desenha=()=>{g.innerHTML=`<h2>Editar ${p.nome}</h2><div id="nv"></div><span class="btn" id="mais">Adicionar nível</span><br><span class="btn" id="ok">Confirmar</span>`;
+niveis.forEach((v,i)=>{for(const k of ['Quantidade','Desconto']){const l=document.createElement('label');l.textContent=`${k} ${i+1} `;const c=document.createElement('input');c.value=v[k]||'';c.addEventListener('input',()=>{v[k]=c.value;clearTimeout(g.t);g.t=setTimeout(desenha,250)});l.append(c);g.querySelector('#nv').append(l,document.createElement('br'))}});
+g.querySelector('#mais').onclick=()=>{niveis.push({});desenha()};g.querySelector('#ok').onclick=()=>{clearTimeout(g.t);estado.salvos.push({id:p.id,niveis:JSON.parse(JSON.stringify(niveis))});navigator.sendBeacon('/salvo',JSON.stringify(estado.salvos.at(-1)));raiz.replaceChildren();aviso.textContent='Enviado com Sucesso: '+p.nome}};desenha()}
+function popup(t,fecha,depois){const m=document.createElement('div');m.className='mask';m.innerHTML=`<div class="box"><h3>${t}</h3><p>Conheça a novidade do painel.</p>${fecha==='x'?'<i class="x eds-modal__close">×</i>':'<button>Concluir</button>'}</div>`;m.querySelector('.x,button').onclick=()=>{m.remove();depois&&setTimeout(depois,300)};document.body.append(m)}
+tabela();if(!new URLSearchParams(location.search).has('limpo'))setTimeout(()=>popup('Novo recurso!','x',()=>popup('Guia rápido','b')),500);
+</script></body></html>

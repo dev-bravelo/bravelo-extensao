@@ -26,7 +26,7 @@
   "popup": {
     "interactionCompatibilityWarning": "Mit einem älteren Daemon verbunden (Protokoll v{{cliProtocol}}). Aktualisieren Sie CLI und Daemon, um die Automatisierungseinstellungen vollständig zu unterstützen.",
     "brandCategory": "Browser-Automatisierung",
-    "brandName": "BrowserSkill",
+    "brandName": "Bravelo",
     "stateLabel": {
       "disconnected": "Getrennt",
       "connecting": "Verbindung wird hergestellt…",
@@ -35,8 +35,8 @@
       "disabled": "Verbindung aus"
     },
     "stateDetail": {
-      "disconnected": "Öffnen Sie BrowserSkill, um eine Verbindung herzustellen.",
-      "connecting": "Verbindung zu BrowserSkill wird hergestellt…",
+      "disconnected": "Öffnen Sie Bravelo, um eine Verbindung herzustellen.",
+      "connecting": "Verbindung zu Bravelo wird hergestellt…",
       "connected": "Bereit für Automatisierungsaufgaben.",
       "version_skew": "Die Protokollversionen unterscheiden sich. Bitte aktualisieren."
     },
@@ -47,7 +47,7 @@
       "version_skew": "Update verfügbar",
       "disabled": "Aus"
     },
-    "connectionToggleTitle": "BrowserSkill-Verbindung",
+    "connectionToggleTitle": "Bravelo-Verbindung",
     "controlHintsToggleTitle": "Steuerungshinweise",
     "controlHintsToggleHint": "Zeigt die Statusanzeige und das orangefarbene Leuchten, während der Agent eine Seite steuert.",
     "controlHintsInfoLabel": "Über Steuerungshinweise",
@@ -83,7 +83,7 @@
       "title": "Browsername",
       "placeholder": "z. B. Arbeitsprofil",
       "save": "Speichern",
-      "hint": "Verwende einen eindeutigen Namen, um deinem Agenten diesen Browser anzugeben. Beim Speichern verbindet sich BrowserSkill kurz neu.",
+      "hint": "Verwende einen eindeutigen Namen, um deinem Agenten diesen Browser anzugeben. Beim Speichern verbindet sich Bravelo kurz neu.",
       "busyHint": "Warte, bis die laufenden Browser-Aufgaben beendet sind, bevor du diesen Namen änderst.",
       "instanceIdError": "Wähle einen Namen, der nicht wie eine achtstellige hexadezimale Instanz-ID aussieht.",
       "edit": "Browser umbenennen",
@@ -100,7 +100,7 @@
       "copyButton": "Aufzeichnungsanweisungen kopieren",
       "copied": "Kopiert",
       "hintDisconnected": "Verfügbar nach dem Verbinden",
-      "promptTemplate": "Verwende die `bsk`-CLI von BrowserSkill, um die Browseraktionen aufzuzeichnen, die ich gleich vorführe.\n\nSchritte:\n1. Führe aus: {{command}}\n2. Sobald du bestätigst, dass es gestartet ist, arbeite ich selbst im geöffneten Fenster.\n3. Nachdem ich auf Fertig geklickt habe, lies das geschriebene `./trace`-Paket (`trace.json` + `states/`) und fasse zusammen, was ich getan habe."
+      "promptTemplate": "Verwende die `bsk`-CLI von Bravelo, um die Browseraktionen aufzuzeichnen, die ich gleich vorführe.\n\nSchritte:\n1. Führe aus: {{command}}\n2. Sobald du bestätigst, dass es gestartet ist, arbeite ich selbst im geöffneten Fenster.\n3. Nachdem ich auf Fertig geklickt habe, lies das geschriebene `./trace`-Paket (`trace.json` + `states/`) und fasse zusammen, was ich getan habe."
     },
     "interaction": {
       "title": "Automatisierungseinstellungen",
@@ -116,7 +116,19 @@
       "openAgentWindowMinimized": "Agent-Fenster minimiert öffnen",
       "openAgentWindowMinimizedHint": "Wenn aktiviert, starten neue Agent-Fenster im Hintergrund direkt minimiert, statt auf dem Bildschirm zu erscheinen. Wenn deaktiviert, werden sie als normale Fenster ohne Fokus geöffnet.",
       "openAgentWindowMinimizedScope": "Wird automatisch für dieses Browserprofil gespeichert. Gilt für neue Agent-Fenster im Hintergrund; explizite Vordergrundsitzungen und Aktionsaufzeichnungen werden weiterhin sichtbar geöffnet.",
-      "openAgentWindowMinimizedInfoLabel": "Über das minimierte Öffnen von Agent-Fenstern"
+      "openAgentWindowMinimizedInfoLabel": "Über das minimierte Öffnen von Agent-Fenstern",
+      "keepPageVisible": "Keep pages visible",
+      "keepPageVisibleHint": "Keeps controlled pages visible and focused for the whole session, even when the Agent Window is covered or minimized, instead of waking them briefly for each action. A hidden page that flashes visible on every click is a strong automation signal. When off, the page receives real focus and blur events.",
+      "keepPageVisibleInfoLabel": "About keeping pages visible",
+      "humanInput": "Human-like input",
+      "humanInputHint": "Moves the pointer along a curved path to the target, holds clicks for 60–150 ms, types one key at a time and scrolls in wheel notches, instead of teleporting the pointer and pasting text. Slower, but closer to a person. When off, input is instant.",
+      "humanInputInfoLabel": "About human-like input",
+      "antiBotBreaker": "Anti-bot breaker",
+      "antiBotBreakerHint": "When a tab lands on a site\u0027s bot-verification page (such as Shopee\u0027s traffic verification), page-changing actions on that site pause for 60 minutes in every session, so agents do not keep retrying and worsen the account\u0027s mark. Reading stays allowed.",
+      "antiBotBreakerInfoLabel": "About the anti-bot breaker",
+      "isolatedPageScripts": "Isolated scripts",
+      "isolatedPageScriptsHint": "Runs the extension\u0027s scripts (evaluate and the internal click, typing and select helpers) in an isolated world the page cannot see. When off, they run in the page\u0027s world, where the page can detect them. Turn off only for web components whose value lives in page JavaScript.",
+      "isolatedPageScriptsInfoLabel": "About isolated scripts"
     },
     "remoteLocal": "Zu lokal wechseln",
     "remotePairing": "Kopplungslink",
@@ -125,13 +137,13 @@
     "remoteError": "Kopplung nicht abgeschlossen. Prüfen Sie die Serververbindung oder versuchen Sie einen neuen Kopplungslink.",
     "remoteNeedsAttention": "Erfordert Aufmerksamkeit",
     "remoteUnknown": "Verbindungseinstellungen nicht verfügbar",
-    "remoteStorageError": "Verbindungseinstellungen konnten nicht gelesen werden. BrowserSkill versucht es erneut. Sie können auch explizit den lokalen Daemon auswählen, um dies zu beheben.",
+    "remoteStorageError": "Verbindungseinstellungen konnten nicht gelesen werden. Bravelo versucht es erneut. Sie können auch explizit den lokalen Daemon auswählen, um dies zu beheben.",
     "remoteExpires": "Autorisierung läuft ab: {{date}}",
     "remoteRenewing": "Browser-Autorisierung wird erneuert…",
-    "remoteRenewalFailed": "Die Erneuerung konnte den Dienst nicht erreichen oder nicht erfolgreich abgeschlossen werden. BrowserSkill versucht es erneut; die aktuelle Autorisierung bleibt bis zum Ablauf nutzbar.",
+    "remoteRenewalFailed": "Die Erneuerung konnte den Dienst nicht erreichen oder nicht erfolgreich abgeschlossen werden. Bravelo versucht es erneut; die aktuelle Autorisierung bleibt bis zum Ablauf nutzbar.",
     "remoteRejected": "Der Server hat die Autorisierung abgelehnt. Prüfen Sie den Server oder verwenden Sie einen neuen Kopplungslink.",
     "remoteExpired": "Die Autorisierung ist abgelaufen. Verwenden Sie einen neuen Kopplungslink, um sich erneut zu verbinden.",
-    "remoteUnconfirmed": "Die zuletzt bestätigte Autorisierung ist abgelaufen, eine Erneuerung könnte jedoch erfolgreich gewesen sein. BrowserSkill wiederholt die ausstehende Erneuerung; prüfen Sie den Server, falls dies weiterhin auftritt.",
+    "remoteUnconfirmed": "Die zuletzt bestätigte Autorisierung ist abgelaufen, eine Erneuerung könnte jedoch erfolgreich gewesen sein. Bravelo wiederholt die ausstehende Erneuerung; prüfen Sie den Server, falls dies weiterhin auftritt.",
     "connectionSettings": "Verbindungseinstellungen",
     "connectionMode": "Verbindungsmodus",
     "connectionLocal": "Lokal",
@@ -158,7 +170,7 @@
       "unavailableHint": "Verbinden Sie dieses Browserprofil mit bsk, um die Anweisungen zu kopieren.",
       "copyButton": "Anweisungen kopieren",
       "copyFailed": "Die Anweisungen konnten nicht kopiert werden. Bitte versuchen Sie es erneut.",
-      "promptTemplate": "Nutze für diese Aufgabe BrowserSkill im Browser {{name}} (Instanz-ID: {{instanceId}}). Starte jede neue Sitzung für diese Aufgabe über die passende Schnittstelle:\nCLI: {{command}}\nMCP: {{toolCall}}\nNutze bei MCP-Tools den Tool-Aufruf. Führe den CLI-Befehl nicht zusätzlich aus.\nWenn diese Instanz nicht verbunden ist, halte an und bitte mich, dieses Profil wieder zu verbinden. Lasse --browser / browser nicht weg und wechsle nicht zu einer anderen Instanz.",
+      "promptTemplate": "Nutze für diese Aufgabe Bravelo (bsk) im Browser {{name}} (Instanz-ID: {{instanceId}}). Starte jede neue Sitzung für diese Aufgabe über die passende Schnittstelle:\nCLI: {{command}}\nMCP: {{toolCall}}\nNutze bei MCP-Tools den Tool-Aufruf. Führe den CLI-Befehl nicht zusätzlich aus.\nWenn diese Instanz nicht verbunden ist, halte an und bitte mich, dieses Profil wieder zu verbinden. Lasse --browser / browser nicht weg und wechsle nicht zu einer anderen Instanz.",
       "title": "Aktueller Browser",
       "unnamed": "Unbenannter Browser"
     },
@@ -173,7 +185,7 @@
       "protocols": "Dienstprotokoll: {{actual}}. Die Erweiterung benötigt {{required}} oder ein neueres kompatibles Protokoll.",
       "version": "Aktuell ausgeführt: bsk {{version}}",
       "notificationMessage": "Browseraufgaben sind nicht verfügbar. Aktualisieren Sie bsk auf dem Computer, auf dem der Browserdienst läuft, und stellen Sie sicher, dass auch der laufende Dienst aktualisiert wurde.",
-      "toolbarTitle": "BrowserSkill: bsk-Browserdienst aktualisieren",
+      "toolbarTitle": "Bravelo: bsk-Browserdienst aktualisieren",
       "notificationButton": "Update-Anleitung anzeigen"
     },
     "localAuth": {
@@ -233,7 +245,7 @@
     "autoDeny": "Anfrage läuft in {{count}} s ab",
     "deny": "Ablehnen",
     "allow": "Erlauben",
-    "notificationTitle": "BrowserSkill: Agent möchte einen Tab ausleihen",
+    "notificationTitle": "Bravelo: Agent möchte einen Tab ausleihen",
     "notificationBody": "Genehmigen oder lehnen Sie die Ausleihe von „{{tabTitle}}“ in Ihrem Browser ab."
   },
   "helpRequest": {
@@ -246,7 +258,7 @@
     "collapse": "Einklappen",
     "expand": "Ausklappen",
     "dragHandle": "Zum Verschieben ziehen",
-    "notificationTitle": "BrowserSkill: Agent benötigt Ihre Hilfe"
+    "notificationTitle": "Bravelo: Agent benötigt Ihre Hilfe"
   },
   "recordOverlay": {
     "recording": "Ihre Aktionen werden aufgezeichnet",
@@ -328,8 +340,8 @@
     "partialLabel": "Teilweiser Verlauf",
     "partialDescription": "Die Aufzeichnung begann um {{time}}. Pausierte Zeiträume wurden nicht aufgezeichnet; siehe die Zeitleiste unten.",
     "inputRedacted": "Eingabeinhalt ausgeblendet",
-    "empty": "Noch keine Aufgaben aufgezeichnet. Künftige BrowserSkill-Vorgänge werden hier angezeigt.",
-    "disconnected": "Der lokale Dienst ist getrennt. Starten Sie den BrowserSkill-Dienst und versuchen Sie es erneut. Der vorhandene Verlauf bleibt auf Ihrem Computer.",
+    "empty": "Noch keine Aufgaben aufgezeichnet. Künftige Bravelo-Vorgänge werden hier angezeigt.",
+    "disconnected": "Der lokale Dienst ist getrennt. Starten Sie den Bravelo-Dienst und versuchen Sie es erneut. Der vorhandene Verlauf bleibt auf Ihrem Computer.",
     "unsupported": "Dieser lokale Dienst unterstützt kein Vorgangsprotokoll. Aktualisieren Sie bsk und versuchen Sie es erneut.",
     "requestFailed": "Der Prüfverlauf konnte nicht gelesen oder gespeichert werden. Prüfen Sie den lokalen Speicher und die Verfügbarkeit der Aufgabe, oder versuchen Sie es nach Abschluss der Aufgabe erneut.",
     "privacyShort": "30 Tage lokal gespeichert. Eingabeinhalt ist ausgeblendet.",
@@ -437,7 +449,7 @@
     "disconnected": "Verbinden Sie den Browser, um das Debugging zu starten.",
     "emptyTitle": "Mit einer Debugging-Aufgabe beginnen",
     "emptyHelp": "Nennen Sie Ihrem Agenten die Website und das Problem. Er kann eine Aufgabe erstellen und die Aufzeichnung starten.",
-    "prompt": "Nutze das Website-Debugging von BrowserSkill. Starte die Aufzeichnung, bevor du die Seite aufrufst und das Problem reproduzierst. Zeichne Anfragen, Antworten, Konsole und Seitenkontext auf und untersuche das Problem anhand dieser Belege. Beende die Aufzeichnung und exportiere die Ergebnisse, damit ich sie prüfen kann.",
+    "prompt": "Nutze das Website-Debugging von Bravelo (bsk). Starte die Aufzeichnung, bevor du die Seite aufrufst und das Problem reproduzierst. Zeichne Anfragen, Antworten, Konsole und Seitenkontext auf und untersuche das Problem anhand dieser Belege. Beende die Aufzeichnung und exportiere die Ergebnisse, damit ich sie prüfen kann.",
     "copyPrompt": "Agent-Prompt kopieren",
     "copied": "Kopiert",
     "copyFailed": "Kopieren fehlgeschlagen. Versuchen Sie es erneut.",

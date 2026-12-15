@@ -1,0 +1,47 @@
+﻿EXTENSÃO BRAVELO: COMO INSTALAR NO CHROME
+==========================================
+
+A extensão deixa o seu agente de IA (Claude, Codex, Antigravity e outros) trabalhar no seu Chrome, nas contas em que
+você já entrou. Vale para Windows e macOS.
+
+1. GUARDE A PASTA
+   Descompacte o arquivo e leve a pasta "bravelo-extensao" para um lugar fixo, como Documentos.
+   O Chrome usa a extensão direto dessa pasta: se ela for movida ou apagada, a extensão para.
+
+2. CARREGUE NO CHROME
+   a) Abra o Chrome no perfil em que você usa as suas contas.
+   b) Digite na barra de endereço: chrome://extensions
+   c) Ligue "Modo do desenvolvedor", no canto superior direito.
+   d) Clique em "Carregar sem compactação" e escolha a pasta "bravelo-extensao".
+   e) Confira: aparece "Bravelo", com o ID imjcggnmmnfpfadmifaabjbolbhokbaj.
+   f) No ícone de quebra-cabeça do Chrome, fixe o Bravelo na barra.
+
+   Usa mais de um perfil do Chrome? Repita este passo em cada um, com a mesma pasta.
+   Tem a extensão BrowserSkill? Desative-a: as duas juntas disputam as mesmas guias.
+
+3. INSTALE O SERVIÇO LOCAL (bsk 0.6.0)
+   É o programa que liga a extensão ao agente.
+   macOS, no Terminal:
+     curl -fsSL https://raw.githubusercontent.com/Tencent/BrowserSkill/cli-v0.6.0/install.sh | BSK_VERSION=0.6.0 sh
+   Windows, no PowerShell:
+     $env:BSK_VERSION="0.6.0"; irm https://raw.githubusercontent.com/Tencent/BrowserSkill/cli-v0.6.0/install.ps1 | iex
+   Feche e abra o terminal, rode "bsk daemon start" e clique no ícone do Bravelo: deve aparecer "Conectado".
+
+4. LIGUE O SEU AGENTE
+   Precisa do Node 22 ou mais novo e do Git. No macOS, também do python3 (xcode-select --install).
+   Os comandos são os mesmos no Terminal e no PowerShell:
+     git clone https://github.com/dev-bravelo/bravelo-extensao.git
+     cd bravelo-extensao
+     node scripts/conectar-agentes.mjs --todos
+   Deixe essa pasta onde está: o agente usa os arquivos dela.
+   Para ligar só um: --claude-code, --codex, --cursor, --antigravity ou --claude-desktop.
+   Outro agente que aceite MCP: use --mostrar e cole a configuração onde ele pedir.
+   Abra uma conversa nova no agente e peça: "liste os meus navegadores".
+
+PARA ATUALIZAR
+   Baixe a versão nova, copie o conteúdo dela por cima da mesma pasta "bravelo-extensao" e, em chrome://extensions,
+   clique em recarregar no cartão do Bravelo. Não remova a extensão: remover apaga o nome do navegador e as preferências.
+
+SE NÃO CONECTAR
+   Rode "bsk status". Se o serviço estiver parado, rode "bsk daemon start".
+   Se o Chrome mostrar "Desativar extensões no modo do desenvolvedor", mantenha a extensão ligada.

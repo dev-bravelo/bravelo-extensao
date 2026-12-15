@@ -1,6 +1,6 @@
 {
   "app": {
-    "name": "browser-skill",
+    "name": "Bravelo",
     "description": "Controla tu navegador con sesión iniciada desde agentes de IA mediante la CLI bsk"
   }
 }

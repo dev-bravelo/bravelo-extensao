@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><title>pesada</title>
+<style>
+  html { scroll-behavior: smooth; }
+  body { font: 14px sans-serif; margin: 0; }
+  header { position: fixed; top: 0; left: 0; right: 0; height: 56px; background: #fff; border-bottom: 1px solid #ddd; z-index: 20; }
+  main { padding: 70px 24px 400px; }
+  #painel { position: sticky; top: 56px; z-index: 10; background: #f6f6f6; height: 150px; border: 1px solid #ddd; }
+  table { border-collapse: collapse; width: 100%; }
+  td { border-bottom: 1px solid #eee; padding: 14px 8px; }
+  input.preco { width: 120px; font-size: 16px; }
+  iframe { width: 320px; height: 120px; border: 1px solid #ccc; }
+</style>
+</head>
+<body>
+<header>Central do Vendedor (bancada) <iframe id="chat" title="chat"></iframe></header>
+<main>
+  <div id="painel">Configuração em massa <button id="atualizar">Atualizar Selecionado</button> <span id="sel">0 selecionados</span></div>
+  <table><tbody id="linhas"></tbody></table>
+  <pre id="out"></pre>
+</main>
+<script>
+  // Página "pesada" que imita a tela de campanha da Shopee: cabeçalho fixo, painel grudado, tabela com campos
+  // controlados que redesenham a cada tecla, iframe de outro site e rede contínua. Grava o que um antirrobô veria,
+  // inclusive o atraso entre o horário do evento (event.timeStamp) e a hora em que ele chega à página.
+  document.getElementById('chat').src = location.protocol + '//localhost:' + location.port + '/chat.html';
+  const L = [];
+  const st = () => ({ foco: document.hasFocus(), vis: document.visibilityState });
+  const rec = (e) => L.push({ t: Math.round(performance.now()), type: e.type, trusted: e.isTrusted,
+    lag: Math.round((performance.now() - e.timeStamp) * 10) / 10, key: e.key, code: e.code, cx: e.clientX, cy: e.clientY, ...st() });
+  ['mousemove','pointerdown','pointerup','click','keydown','keyup','input','wheel','focus','blur'].forEach((t) => document.addEventListener(t, rec, true));
+  const estado = [];
+  const linhas = document.getElementById('linhas');
+  for (let i = 0; i < 80; i++) {
+    estado.push({ preco: '0,00', sel: false });
+    const tr = document.createElement('tr');
+    tr.id = 'r' + i;
+    tr.innerHTML = `<td><label class="chk"><input type="checkbox"> ${i}</label></td><td>Variação ${i}</td>`
+      + `<td><input class="preco" value="0,00"></td><td class="desc">100%</td><td class="ref">R$ 62,60</td>`;
+    linhas.appendChild(tr);
+  }
+  // "React": a cada tecla, recalcula e mexe em todas as linhas (carga de mutações), mantendo o campo vivo.
+  linhas.addEventListener('input', (e) => {
+    const tr = e.target.closest('tr');
+    const i = Number(tr.id.slice(1));
+    estado[i].preco = e.target.value;
+    setTimeout(() => {
+      for (const row of linhas.children) {
+        const v = Number((estado[Number(row.id.slice(1))].preco || '0').replace(',', '.')) || 0;
+        row.querySelector('.desc').textContent = v ? Math.round((1 - v / 65.9) * 100) + '%' : '100%';
+      }
+    }, 0);
+  });
+  linhas.addEventListener('change', (e) => {
+    if (e.target.type !== 'checkbox') return;
+    const i = Number(e.target.closest('tr').id.slice(1));
+    estado[i].sel = e.target.checked;
+    document.getElementById('sel').textContent = estado.filter((s) => s.sel).length + ' selecionados';
+  });
+  setInterval(() => { fetch('/ping', { method: 'POST', body: String(Date.now()) }).catch(() => {}); }, 300);
+  setInterval(() => { L.push({ t: Math.round(performance.now()), type: 'heartbeat', ...st() });
+    fetch('/log', { method: 'POST', body: JSON.stringify({ L, estado }) }).catch(() => {}); }, 1000);
+</script>
+</body>
+</html>

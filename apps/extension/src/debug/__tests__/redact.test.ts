@@ -15,6 +15,15 @@ describe("source-preserving evidence redaction", () => {
     "X-CSRFToken",
     "X-Shopify-Access-Token",
     "X-Hasura-Admin-Secret",
+    // Navegador Real: Shopee anti-fraud signatures and device token.
+    "x-sap-ri",
+    "X-Sap-Sec",
+    "af-ac-enc-dat",
+    "af-ac-enc-sz-token",
+    "af-ac-enc-id",
+    "x-sz-sdk-version",
+    "d-nonptcha-sync",
+    "sz-token",
   ])("redacts the vendor credential header %s", (name) => {
     expect(redactHeaders({ [name]: "BSK_SYNTHETIC_SECRET_7264" })).toEqual({
       [name.toLowerCase()]: "[redacted]",

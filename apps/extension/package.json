@@ -1,6 +1,7 @@
 {
   "name": "@browser-skill/extension",
   "version": "0.6.0",
+  "braveloVersion": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
