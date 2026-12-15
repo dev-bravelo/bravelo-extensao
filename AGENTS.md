@@ -10,8 +10,8 @@ Fork da extensão BrowserSkill (Tencent, MIT). A base entra por junção; o que 
 - **Nada nosso roda no mundo da página.** Scripts internos usam o mundo isolado; a página não pode perceber a extensão.
 - **Versões.** Em `apps/extension/package.json`, `version` é a da base (o `bsk` confere) e `braveloVersion` é a nossa.
 - **Teste de navegador** só com perfil temporário, sem janela e na porta 52899, nunca no navegador da pessoa.
-- **Nada pessoal no repositório:** ele é público. Nome, conta, loja, e-mail ou caminho de máquina não entram em arquivo
-  nem em commit.
+- **Nada pessoal no repositório:** ele é público. Nome de pessoa, conta, loja, e-mail pessoal ou caminho de máquina não
+  entram em arquivo nem em commit. Os commits saem com o e-mail da empresa, `dev@bravelo.com.br`.
 
 Comandos, pastas e junção da base: [README](README.md#desenvolver). O guia de desenvolvimento da Tencent
 ([AGENTS-BrowserSkill.md](docs/upstream/AGENTS-BrowserSkill.md)) serve de consulta, não de regra.
