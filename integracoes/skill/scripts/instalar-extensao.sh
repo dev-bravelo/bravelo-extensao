@@ -1,5 +1,5 @@
 #!/bin/bash
-# Instala (ou atualiza) a extensão Navegador Real no Chrome do dia a dia do usuário, no macOS,
+# Instala (ou atualiza) a extensão Bravelo no Chrome do dia a dia do usuário, no macOS,
 # fazendo sozinho tudo o que dá e parando só no passo que o Chrome não deixa automatizar.
 #
 # Uso:
@@ -40,7 +40,7 @@ PASTA="$DADOS/extensao"
 LOG="$DADOS/instalar.log"
 ESPERA_S="${NR_INSTALAR_ESPERA:-600}"
 ID_REAL="imjcggnmmnfpfadmifaabjbolbhokbaj"
-FORA_DA_EXTENSAO=(':(exclude)integracoes' ':(exclude)docs' ':(exclude)README.md' ':(exclude).gitattributes' ':(exclude).gitignore' ':(exclude)scripts/nr-skill.mjs' ':(exclude)scripts/conectar-agentes.mjs')
+FORA_DA_EXTENSAO=(':(exclude)integracoes' ':(exclude)docs' ':(exclude)README.md' ':(exclude)AGENTS.md' ':(exclude)CLAUDE.md' ':(exclude).gitattributes' ':(exclude).gitignore' ':(exclude)scripts/nr-skill.mjs' ':(exclude)scripts/conectar-agentes.mjs')
 
 die() { echo "FAIL $*"; exit 1; }
 passo() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>"$LOG"; echo "$*"; }
@@ -196,7 +196,7 @@ perfil() {
       linha="$(estado_do_perfil "$pedido")"
       if [[ "$(campo "$linha" real)" == ligada && "$(campo "$linha" loja)" != ligada ]]; then ok=1; break; fi
     done
-    [[ "$ok" -eq 1 ]] || die "o perfil \"$nome\" não ficou com o Navegador Real ligado em $((ESPERA_S / 60)) min (real=$(campo "$linha" real), loja=$(campo "$linha" loja)); pare e conte ao usuário, sem pedir de novo"
+    [[ "$ok" -eq 1 ]] || die "o perfil \"$nome\" não ficou com a extensão Bravelo ligada em $((ESPERA_S / 60)) min (real=$(campo "$linha" real), loja=$(campo "$linha" loja)); pare e conte ao usuário, sem pedir de novo"
   fi
 
   # `|| true`: sob `set -e` e `pipefail`, o FAIL do preparo encerraria este script sem repassar o motivo.

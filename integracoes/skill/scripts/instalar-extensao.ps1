@@ -1,4 +1,4 @@
-﻿# Instala (ou atualiza) a extensao Navegador Real no Chrome do dia a dia do usuario, no Windows,
+﻿# Instala (ou atualiza) a extensao Bravelo no Chrome do dia a dia do usuario, no Windows,
 # fazendo sozinho tudo o que da e parando so no passo que o Chrome nao deixa automatizar.
 # Par do instalar-extensao.sh do macOS; mesma saida. Montado em 08/12/2026 SEM teste em Windows.
 #
@@ -112,7 +112,7 @@ function Preparar([string]$canal) {
   # nem reinstala, porque reinstalar recarrega a extensao e encerra as sessoes abertas. Vale so para build de
   # release (id "<commit>-<carimbo>"); build de desenvolvimento ("-dev-") segue o caminho normal.
   # A lista abaixo e do que NAO entra na extensao; qualquer outro arquivo alterado recompila.
-  $foraDaExtensao = @(':(exclude)integracoes', ':(exclude)docs', ':(exclude)README.md', ':(exclude).gitattributes', ':(exclude).gitignore', ':(exclude)scripts/nr-skill.mjs', ':(exclude)scripts/conectar-agentes.mjs')
+  $foraDaExtensao = @(':(exclude)integracoes', ':(exclude)docs', ':(exclude)README.md', ':(exclude)AGENTS.md', ':(exclude)CLAUDE.md', ':(exclude).gitattributes', ':(exclude).gitignore', ':(exclude)scripts/nr-skill.mjs', ':(exclude)scripts/conectar-agentes.mjs')
   $instalado = ''
   if (Test-Path -LiteralPath (Join-Path $pasta 'manifest.json')) {
     try {
@@ -177,7 +177,7 @@ function Perfil([string]$pedido, [bool]$abrir) {
       $p = Achar-Perfil $pedido
       if ($null -ne $p -and $p.Real -eq 'ligada' -and $p.Loja -ne 'ligada') { $ok = $true; break }
     }
-    if (-not $ok) { Falhar "o perfil `"$nome`" nao ficou com o Navegador Real ligado em $([int]($esperaS / 60)) min; pare e conte ao usuario, sem pedir de novo" }
+    if (-not $ok) { Falhar "o perfil `"$nome`" nao ficou com a extensao Bravelo ligada em $([int]($esperaS / 60)) min; pare e conte ao usuario, sem pedir de novo" }
   }
 
   $prep = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'preparar.ps1') $nome) | Select-Object -Last 1

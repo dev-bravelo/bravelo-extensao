@@ -24,7 +24,7 @@ foco (aparece por cerca de 170 ms em volta de cada clique), clique com um `mouse
 apertar e soltar, `fill` sem evento de tecla e com `input` não confiável. Num teste público de detecção de robô, tudo
 passou menos um item: a página viu uma função dela ser chamada por um `evaluate`.
 
-## O que o Navegador Real resolve (a extensão)
+## O que a extensão Bravelo resolve
 
 Quatro proteções, ligadas por padrão no popup; o agente não desliga:
 

@@ -1,6 +1,6 @@
 ---
 name: browser-skill
-description: "Skill base, agnóstica e conceitual, para um agente operar o Chrome do dia a dia do usuário, nos perfis em que ele já está logado, com comportamento humano para não cair em antirrobô. A mesma skill serve no macOS e no Windows e a qualquer agente (Claude Code, Codex, Cursor, DeepSeek Harness e outros), pela extensão Navegador Real e o `bsk`: abre o perfil certo sozinha, lê, extrai, olha a tela por screenshot e, com confirmação, clica e preenche em ritmo de gente, fechando a sessão no fim. Não traz lista de sites nem regra de uma finalidade: o que é de um site, de uma conta ou de um fluxo específico fica em skill à parte, que usa esta por baixo; lição sobre a própria ferramenta entra aqui. Use em todo acesso a site que exige login, quando o usuário pedir \"meu Chrome\", um perfil dele, navegar logado, print de página logada ou a tela de login, ou citar /browser-skill, o BrowserSkill ou o Navegador Real. Não use para página pública ou documentação (leitura web) nem quando o usuário pedir pelo nome outro navegador do agente (no Claude, o embutido ou o Claude in Chrome). Cobre também instalar a extensão, preparo, serviço, atualização e recuperação."
+description: "Skill base, agnóstica e conceitual, para um agente operar o Chrome do dia a dia do usuário, nos perfis em que ele já está logado, com comportamento humano para não cair em antirrobô. A mesma skill serve no macOS e no Windows e a qualquer agente (Claude Code, Codex, Cursor, DeepSeek Harness e outros), pela extensão Bravelo (antes Navegador Real) e o `bsk`: abre o perfil certo sozinha, lê, extrai, olha a tela por screenshot e, com confirmação, clica e preenche em ritmo de gente, fechando a sessão no fim. Não traz lista de sites nem regra de uma finalidade: o que é de um site, de uma conta ou de um fluxo específico fica em skill à parte, que usa esta por baixo; lição sobre a própria ferramenta entra aqui. Use em todo acesso a site que exige login, quando o usuário pedir \"meu Chrome\", um perfil dele, navegar logado, print de página logada ou a tela de login, ou citar /browser-skill, o BrowserSkill, a extensão Bravelo ou o Navegador Real. Não use para página pública ou documentação (leitura web) nem quando o usuário pedir pelo nome outro navegador do agente (no Claude, o embutido ou o Claude in Chrome). Cobre também instalar a extensão, preparo, serviço, atualização e recuperação."
 argument-hint: "<tarefa no navegador> [perfil]"
 ---
 
@@ -33,7 +33,7 @@ skill específica guarda só o que é dela.
 
 Duas peças dividem o trabalho, e as duas são necessárias:
 
-- **A extensão faz o gesto.** O Navegador Real (extensão do usuário, baseada no BrowserSkill) entrega cada clique, tecla
+- **A extensão faz o gesto.** A extensão Bravelo (antes Navegador Real, baseada no BrowserSkill) entrega cada clique, tecla
   e rolagem como os de uma pessoa. O agente não liga nem desliga isso.
 - **O agente faz a conduta.** Por onde ir, em que ritmo, quando parar. É o que esta página ensina, em
   [Agir como uma pessoa](#agir-como-uma-pessoa). Vale para qualquer site, sem lista de sites.
@@ -83,7 +83,7 @@ scripts/preparar.sh "<perfil>"
    nome. O [registro](#registro-de-perfis-qualquer-agente) continua dizendo qual é o padrão e quem usa cada um.
 5. **`FAIL`:** diz o que falta ou o que pedir ao usuário (extensão desativada, não instalada, conexão desligada). Não
    repita igual. Extensão não instalada: [Instalar a extensão](#instalar-a-extensão).
-6. **`gestos`:** `humanos` é o Navegador Real. `instantaneos` é o BrowserSkill da loja, que
+6. **`gestos`:** `humanos` é a extensão Bravelo. `instantaneos` é o BrowserSkill da loja, que
    teleporta o ponteiro e cola o texto; o que muda está em [Agir como uma pessoa](#agir-como-uma-pessoa).
 
 ## Registro de perfis (qualquer agente)
@@ -223,7 +223,7 @@ mais solto. O porquê de cada regra, o que foi medido e onde a extensão ainda f
   assumiu" e revoga a ação. Se acontecer, leia o estado e retome; não repita a ação às cegas.
 
 **Com `gestos=instantaneos`** (perfil ainda com o BrowserSkill da loja): leia à vontade, mas não conduza fluxo de escrita
-em site vigiado. Diga ao usuário que aquele perfil está sem o Navegador Real e ofereça
+em site vigiado. Diga ao usuário que aquele perfil está sem a extensão Bravelo e ofereça
 [instalar](#instalar-a-extensão). Só escreva ali se ele aceitar o risco para aquele site, naquela tarefa.
 
 ### Parar como uma pessoa
@@ -362,7 +362,7 @@ Copiado sem alteração do `SKILL.md` da versão 0.6.0. A ferramenta base no tex
 
 ## Instalar a extensão
 
-O Navegador Real não está na loja do Chrome, e o Chrome oficial só aceita extensão de fora da loja de um jeito: o
+A extensão Bravelo não está na loja do Chrome, e o Chrome oficial só aceita extensão de fora da loja de um jeito: o
 usuário liga o modo do desenvolvedor e carrega a pasta. Nenhum script faz esse clique (a opção `--load-extension` saiu
 do Chrome 137; a tela `chrome://extensions` não é automatizável nem abre por comando: em 08/12/2026 o Chrome 158 abriu
 "Nova guia" no lugar). O resto é automático:
@@ -496,7 +496,7 @@ perfil, conta, cliente e tela logada não entram em nenhum arquivo dele.
 - **Windows, `bsk plan` ou valor com vírgula pelo PowerShell:** ele come as aspas do JSON e transforma `12,34` em
   lista. Ponha os passos num arquivo e passe os valores entre aspas (visto em 06/12/2026).
 - **Tempo de cada passo da extensão:** `chrome-extension://imjcggnmmnfpfadmifaabjbolbhokbaj/diag.html` lista as
-  medições (só no Navegador Real; o `bsk read` não lê página da extensão). Não abra na janela do agente durante uma
+  medições (só na extensão Bravelo; o `bsk read` não lê página da extensão). Não abra na janela do agente durante uma
   tarefa: vira a aba ativa e as leituras falham com "No observable document in this tab".
 - **Outro erro:** siga a dica devolvida, [Help](references/help-and-recovery.md) e `bsk doctor`; no Mac o registro do
   serviço fica em `~/Library/Logs/bsk-daemon.launchd.log` e `bsk logs`.

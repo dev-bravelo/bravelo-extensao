@@ -2,7 +2,7 @@
 # Passo inicial de toda tarefa: deixa o Chrome do dia a dia do usuário pronto, no perfil pedido.
 #   1. serviço bsk respondendo (liga pelo launchd se estiver parado);
 #   2. acha o perfil pelo nome que o usuário usa no Chrome (ou por um apelido de ../perfis.tsv);
-#   3. confere qual extensão está ligada nesse perfil (Navegador Real ou BrowserSkill da loja);
+#   3. confere qual extensão está ligada nesse perfil (Bravelo ou BrowserSkill da loja);
 #   4. descobre sozinho qual navegador conectado é esse perfil, lendo os arquivos do Chrome
 #      (o nome no popup da extensão só é usado como último recurso, se essa leitura não achar);
 #   5. se o perfil estiver fechado, ou o Chrome inteiro, abre em segundo plano e devolve a tela.

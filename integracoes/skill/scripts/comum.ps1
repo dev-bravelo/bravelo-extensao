@@ -161,7 +161,7 @@ function Resolver-Perfil([string]$pedido) {
   if ($null -eq $p) { return $null }
   $n = $p.Nome
   if ($p.Real -eq 'ligada' -and $p.Loja -eq 'ligada') {
-    $script:Motivo = "no perfil `"$n`" o Navegador Real e o BrowserSkill da loja estao ligados e disputam as abas: peca ao usuario para desativar (sem remover) o BrowserSkill da loja em chrome://extensions"
+    $script:Motivo = "no perfil `"$n`" a extensao Bravelo e o BrowserSkill da loja estao ligados e disputam as abas: peca ao usuario para desativar (sem remover) o BrowserSkill da loja em chrome://extensions"
     return $null
   }
   if ($p.Real -eq 'ligada') { $p.Ext = $script:IdReal; $p.Gestos = 'humanos'; return $p }

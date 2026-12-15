@@ -2,7 +2,7 @@
 # Par do preparar.sh do macOS; mesma saida. Montado em 08/12/2026 SEM teste em Windows.
 #   1. servico bsk respondendo (liga a tarefa agendada "BrowserSkill - Daemon" se estiver parado);
 #   2. acha o perfil pelo nome que o usuario usa no Chrome (ou por um apelido de ..\perfis.tsv);
-#   3. confere qual extensao esta ligada nesse perfil (Navegador Real ou BrowserSkill da loja);
+#   3. confere qual extensao esta ligada nesse perfil (Bravelo ou BrowserSkill da loja);
 #   4. descobre sozinho qual navegador conectado e esse perfil, lendo os arquivos do Chrome
 #      (o nome no popup da extensao so e usado como ultimo recurso, se essa leitura nao achar);
 #   5. se o perfil estiver fechado, ou o Chrome inteiro, abre.

@@ -13,7 +13,7 @@
 
 Só o Chrome do dia a dia (pasta padrão). perfis.tsv: "<apelido>\t<perfil no Chrome>\t<sistema>\t<harness>\t<observação>";
 linha de outro sistema (macos, windows, linux) é ignorada; harness e observação são para os agentes.
-"gestos": humanos = Navegador Real (trajetória de mouse, tecla a tecla); instantaneos = BrowserSkill
+"gestos": humanos = extensão Bravelo (trajetória de mouse, tecla a tecla); instantaneos = BrowserSkill
 da loja (ponteiro teleportado, texto colado); - = nenhuma das duas ligada no perfil.
 Nunca imprime conteúdo dos arquivos da extensão: ali também fica o segredo do pareamento.
 """
@@ -70,7 +70,7 @@ def escolher(pasta, nome):
     real, loja = estado[NAVEGADOR_REAL], estado[LOJA]
     if real == "ligada" and loja == "ligada":
         return None, (
-            f'no perfil "{nome}" o Navegador Real e o BrowserSkill da loja estão ligados e disputam as abas: '
+            f'no perfil "{nome}" a extensão Bravelo e o BrowserSkill da loja estão ligados e disputam as abas: '
             "peça ao usuário para desativar (sem remover) o BrowserSkill da loja em chrome://extensions"
         )
     if real == "ligada":
@@ -170,7 +170,7 @@ def listar(todos=False, tsv=TSV_PADRAO):
         if not todos and situacao == "legado":
             continue
         ext, gestos = escolher(pasta, nome)
-        rotulo = {NAVEGADOR_REAL: "Navegador Real", LOJA: "BrowserSkill da loja"}.get(ext)
+        rotulo = {NAVEGADOR_REAL: "Bravelo", LOJA: "BrowserSkill da loja"}.get(ext)
         if rotulo is None:
             estados = set(extensoes(pasta).values())
             rotulo = (
