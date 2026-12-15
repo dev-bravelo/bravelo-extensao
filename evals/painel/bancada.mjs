@@ -46,7 +46,8 @@ export async function subir({ extensao, bsk = "bsk" }) {
       return r.end(
         "<title>Verificação</title><h1>Verificação de segurança</h1><p>Arraste a peça</p>",
       );
-    r.end(fs.readFileSync(path.join(aqui, "fixtures", "painel.html")));
+    const pagina = u.pathname === "/lento" ? "lento.html" : "painel.html";
+    r.end(fs.readFileSync(path.join(aqui, "fixtures", pagina)));
   });
   await new Promise((r) => site.listen(0, "127.0.0.1", r));
   const servico = spawn(bsk, ["daemon", "start", "--foreground", "--port", String(PORTA)], {

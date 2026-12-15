@@ -242,6 +242,7 @@ export class Navegador {
     this.apelido = apelido;
     this.tetoNome = 15_000;
     this.tetoLeitura = 15_000;
+    this.tetoReacao = 3_000;
     this.pedirObservacao = false;
   }
 
@@ -464,7 +465,8 @@ export class Navegador {
   }
 
   /**
-   * Espera a tela reagir e assentar. `antes` é a assinatura de antes da ação; sem reação em `reacao` ms, segue.
+   * Espera a tela reagir e assentar. `antes` é a assinatura de antes da ação; sem reação em `reacao` ms, segue
+   * e devolve false.
    * O número que muda sozinho várias vezes (relógio, contador) vira "viva" e não conta como mudança. Uma vez só
    * pode ser um total recalculado, e isso o agente precisa ver.
    */
@@ -496,9 +498,9 @@ export class Navegador {
           j.trocas.set(molde, (j.trocas.get(molde) ?? 0) + 1);
           if (j.trocas.get(molde) >= 3) j.vivas.add(molde);
         }
-        if (!carregando && passou >= minimo && (reagiu || passou >= reacao)) return;
+        if (!carregando && passou >= minimo && (reagiu || passou >= reacao)) return reagiu;
       }
-      if (passou >= (carregando ? carga : teto) || Date.now() >= fim) return;
+      if (passou >= (carregando ? carga : teto) || Date.now() >= fim) return reagiu;
       anterior = j.linhas;
       await espera(passou < 1000 ? 100 : 250);
     }
@@ -509,8 +511,30 @@ export class Navegador {
     return novas.length + sairam.length > 0;
   }
 
+  /** O clique pode trocar a página depois de a resposta ter saído. Quem chama precisa saber antes de agir. */
+  andou(j) {
+    const agora = semConsulta(j.url);
+    if (!j.urlDita || j.urlDita === agora) return [];
+    return [`the page moved after the last answer (before: ${j.urlDita})`];
+  }
+
+  /** Endereço da aba que apareceu na janela da tarefa desde a última conferência. A primeira chamada só anota. */
+  async abaNova(j) {
+    try {
+      const { dados } = await this.ponte.json("bsk_tabs", { action: "list", session: j.sessao });
+      const abas = (dados.tabs ?? []).filter((a) => a.scope === "agent");
+      const nova = j.abas && abas.findLast((a) => !j.abas.has(a.tab_id));
+      j.abas = new Set(abas.map((a) => a.tab_id));
+      if (!nova) return undefined;
+      return /^https?:/.test(nova.url ?? "") ? nova.url : "address not loaded yet";
+    } catch {
+      return undefined;
+    }
+  }
+
   cabeca(j) {
     const estado = this.estado(j);
+    j.urlDita = semConsulta(j.url);
     const aviso =
       estado === "login"
         ? " (the user must sign in: browser_wait_user)"
@@ -633,6 +657,8 @@ export class Navegador {
   async browser_look(args) {
     const j = this.janela(args);
     await this.sincronizar(j);
+    const andou = this.andou(j);
+    const cabeca = [this.cabeca(j), ...andou].join("\n");
     let linhas = j.linhas;
     const conteudo = [];
     if (args.save_to) {
@@ -640,7 +666,7 @@ export class Navegador {
       fs.writeFileSync(args.save_to, `${linhas.join("\n")}\n`);
       conteudo.push({
         type: "text",
-        text: `${this.cabeca(j)}\nsaved ${linhas.length} lines to ${args.save_to}`,
+        text: `${cabeca}\nsaved ${linhas.length} lines to ${args.save_to}`,
       });
     } else {
       if (args.find) {
@@ -654,7 +680,7 @@ export class Navegador {
       conteudo.push({
         type: "text",
         text: [
-          this.cabeca(j),
+          cabeca,
           "",
           vazio ||
             this.corpo(linhas, args.find ? { resto: "narrow find" } : { de: args.from_line }),
@@ -808,6 +834,10 @@ export class Navegador {
     await this.sincronizar(j);
     if (/^https?:/.test(j.url) && passos[0]?.action !== "goto")
       await this.livre(j.navegador, j.url);
+    const andou = this.andou(j);
+    // Conferida antes de agir, a aba que abriu tarde não é atribuída ao clique de agora.
+    const tardia = passos.some((p) => p.action === "click") && (await this.abaNova(j));
+    if (tardia) andou.push(`another tab opened after the last answer: ${tardia}`);
     const inicio = j.linhas;
     const urlInicio = semConsulta(j.url);
     const estadoInicio = this.estado(j);
@@ -838,14 +868,26 @@ export class Navegador {
             saiu = true;
             const erro = typeof r === "string" ? r : undefined;
             const troca = ["goto", "back", "reload"].includes(p.action);
-            await this.assentar(j, troca ? undefined : antes, {
+            const reagiu = await this.assentar(j, troca ? undefined : antes, {
               minimo: troca ? 800 : p.action === "fill" ? 300 : 0,
-              reacao: p.action === "click" || p.action === "press" ? 1200 : 350,
+              reacao: { click: this.tetoReacao, press: 1200 }[p.action] ?? 350,
               fim: fim + 5000,
               ...(erro ? { carga: 5000 } : {}),
             });
             if (erro && this.estado(j) === "loading")
               throw new AlvoErro(`the page did not open: ${erro}`);
+            if (p.action === "click") {
+              const aba = await this.abaNova(j);
+              if (aba)
+                nota = `, it opened another tab: ${aba} (this window still reads the first one; browser_open that address to work on it)`;
+              else if (!reagiu) {
+                feito.push(
+                  `${rotulo}: sent, but the page has not reacted yet; look again, with image if needed, before repeating it`,
+                );
+                break;
+              }
+            }
+            if (p.action === "press" && !reagiu) nota = ", no visible change yet";
             if (p.action === "fill") {
               nota = this.conferirCampo(j, p);
               // O painel redesenhou e ficou só parte do texto. Preencher substitui, não envia nada: pode repetir.
@@ -914,7 +956,7 @@ export class Navegador {
       }
     }
     const faltam = passos.length - i;
-    const saida = [this.cabeca(j), ...feito];
+    const saida = [this.cabeca(j), ...andou, ...feito];
     if (parou) saida.push(`stopped: ${parou}`);
     if (parou && faltam > 0)
       saida.push(

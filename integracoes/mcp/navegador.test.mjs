@@ -104,6 +104,7 @@ function ensaio(paginas, aoAgir = () => ({})) {
     async json(nome, a) {
       if (nome === "bsk_inspect")
         return { dados: { page_url: "about:blank", title: "t" }, texto: "" };
+      if (nome === "bsk_tabs") return { dados: { tabs: [] }, texto: "" };
       if (a.action === "sync") {
         const p =
           typeof paginas === "function"
@@ -368,4 +369,81 @@ test("chave de acesso a arquivos desligada: explica o que pedir à pessoa e não
   });
   assert.equal(envios, 1);
   assert.match(r, /chrome:\/\/extensions[\s\S]*Permitir acesso aos URLs do arquivo/);
+});
+
+test("clique sem reação da página não vira ok, nem depois de trocar de endereço na mesma chamada", async () => {
+  const { nav, acoes } = ensaio(['    @e7 button "Editar ou Adicionar"\n    @e8 button "Sair"']);
+  nav.livre = async () => {};
+  nav.tetoReacao = 300;
+  const clique = { action: "click", target: "Editar ou Adicionar" };
+  assert.match(
+    await nav.browser_act({ steps: [clique] }),
+    /1\. click "Editar ou Adicionar": sent, but the page has not reacted yet/,
+  );
+  const r = await nav.browser_act({ steps: [{ action: "goto", value: "exemplo.com" }, clique] });
+  assert.match(
+    r,
+    /1\. goto: ok\n2\. click "Editar ou Adicionar": sent, but the page has not reacted/,
+  );
+  // Avisa; nunca clica de novo por conta própria.
+  assert.equal(acoes.filter((a) => a.action === "click").length, 2);
+});
+
+test("clique que abre outra aba diz qual, em vez de parecer sem efeito", async () => {
+  const { nav } = ensaio(['    @e7 button "Detalhes"']);
+  nav.tetoReacao = 300;
+  const aba = (tab_id, url, scope = "agent") => ({ tab_id, url, scope });
+  const tabs = [aba(1, "about:blank", "user"), aba(2, "https://loja.test/a")];
+  const json = nav.ponte.json;
+  nav.ponte.json = async (nome, a) => (nome === "bsk_tabs" ? { dados: { tabs } } : json(nome, a));
+  const clicar = () => nav.browser_act({ steps: [{ action: "click", target: "Detalhes" }] });
+  assert.match(await clicar(), /has not reacted yet/);
+  tabs.push(aba(3, "https://loja.test/detalhes"));
+  const depois = nav.ponte.json;
+  let abrir = true;
+  nav.ponte.json = async (nome, a) => {
+    if (a.action === "click" && abrir) tabs.push(aba(4, "https://loja.test/nova"));
+    return depois(nome, a);
+  };
+  // A aba 3 apareceu sozinha entre uma chamada e outra: não é efeito do clique de agora.
+  const r = await clicar();
+  assert.match(r, /another tab opened after the last answer: https:\/\/loja\.test\/detalhes/);
+  assert.match(r, /ok, it opened another tab: https:\/\/loja\.test\/nova /);
+  abrir = false;
+  const s = await clicar();
+  assert.match(s, /has not reacted yet/);
+  assert.doesNotMatch(s, /another tab/);
+});
+
+test("tecla sem efeito visível não passa por concluída", async () => {
+  const { nav } = ensaio(['    @e7 textbox "Buscar" [empty]']);
+  const r = await nav.browser_act({ steps: [{ action: "press", value: "Enter" }] });
+  assert.match(r, /1\. press: ok, no visible change yet/);
+});
+
+test("reação que demora mais que o comum ainda é vista como ok", async () => {
+  let clicou = 0;
+  const { nav } = ensaio((a) => {
+    if (a.length) clicou ||= Date.now();
+    return `    @e7 button "Abrir"${clicou && Date.now() - clicou > 1800 ? '\n    @e9 button "Salvar"' : ""}`;
+  });
+  const r = await nav.browser_act({ steps: [{ action: "click", target: "Abrir" }] });
+  assert.match(r, /1\. click "Abrir": ok[\s\S]*Salvar/);
+});
+
+test("página que troca depois da resposta é avisada na chamada seguinte, uma vez só", async () => {
+  const { nav } = ensaio(['    @e7 button "Abrir"\n    @e8 button "Sair"']);
+  nav.tetoReacao = 300;
+  await nav.browser_look({});
+  const json = nav.ponte.json;
+  nav.ponte.json = async (nome, a) =>
+    nome === "bsk_inspect"
+      ? { dados: { page_url: "https://loja.test/ofertas?x=1", title: "t" }, texto: "" }
+      : json(nome, a);
+  nav.livre = async () => {};
+  const aviso = /the page moved after the last answer \(before: about:blank\)/;
+  const r = await nav.browser_act({ steps: [{ action: "click", target: "Indicar" }] });
+  assert.match(r, aviso);
+  assert.match(r, /"Indicar" is not on screen/);
+  assert.doesNotMatch((await nav.browser_look({}))[0].text, aviso);
 });

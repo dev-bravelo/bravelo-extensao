@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>Painel lento</title>
+<style>i { cursor: pointer; display: inline-block; width: 16px; height: 16px; border: 1px solid #999 }</style>
+<!-- Cliques que respondem tarde ou nunca, e caixa de seleção feita só de desenho, vazia, com nome de marcada. -->
+<main id="tela">
+  <h1>Campanhas</h1>
+  <p id="menu">Menu aberto</p>
+  <button onclick="conta()">Sem efeito</button>
+  <button onclick="conta(); setTimeout(() => nota.textContent = 'Lista carregada', 1800)">Demorado</button>
+  <button onclick="conta(); menu.remove(); setTimeout(trocar, 2500)">Indicar produtos</button>
+  <button onclick="conta(); window.open('/?limpo')">Abrir em outra aba</button>
+  <p id="nota"></p>
+  <table>
+    <tr><td><i title="checkbox-checked" onclick="conta()"></i></td><td>Blusa listrada</td></tr>
+    <tr><td><input type="checkbox" aria-label="Vestido longo"></td><td>Vestido longo</td></tr>
+  </table>
+</main>
+<script>
+  window.cliques = 0;
+  const conta = () => window.cliques++;
+  function trocar() {
+    history.pushState({}, "", "/ofertas");
+    tela.innerHTML = "<h1>Melhor oferta</h1><button>Recomendados</button>";
+  }
+</script>
+</html>

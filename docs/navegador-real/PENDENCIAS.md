@@ -14,6 +14,7 @@ Brave; no Windows, o Chrome for Testing 158.
 | Escolha do perfil sem registro (o único com a extensão ligada) | provada em 15/12/2026 | não rodou |
 | Instalador e atualizador do canal | provados em 06/12/2026; agendamento por `launchd` não | provados em 06/12/2026 (PowerShell 5.1), com a tarefa agendada |
 | MCP `navegador-real`: tarefa inteira e casos de borda | provados em navegador isolado em 15/12/2026 | não rodou |
+| MCP: clique que a página demora a atender, clique que abre outra aba e caixa de seleção que é só desenho | provados em navegador isolado em 15/12/2026 | não rodou |
 | Nome do perfil dado pelo agente | provado em navegador isolado em 15/12/2026 | não rodou |
 
 ## Falta nos dois sistemas
@@ -25,6 +26,12 @@ Brave; no Windows, o Chrome for Testing 158.
   página de teste.
 
 Para provar no Windows: `node --test` nos arquivos `integracoes/mcp/*.test.mjs` e, depois, os itens da tabela.
+
+## Faltas conhecidas na leitura da página
+
+- Ícone de ajuda ("?") que só abre a explicação com o mouse em cima: num painel real não apareceu na leitura, e o agente
+  ficou sem a regra. Falta ler aquela página para achar a causa.
+- Caixa de seleção que é só desenho: a leitura avisa que o estado é desconhecido e pede a imagem. Não descobre o estado.
 
 ## Base BrowserSkill 0.7.0
 

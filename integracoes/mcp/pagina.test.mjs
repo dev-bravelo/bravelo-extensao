@@ -106,3 +106,32 @@ test("mudança ignora referência nova e o que corre sozinho", () => {
   );
   assert.deepEqual(sairam, ["| Modelo 1 | R$ 5,90 | [Editar]"]);
 });
+
+test("caixa lida só pelo desenho não aparece como marcada", () => {
+  const p = ler(`L1 page
+  row "x"
+    cell "a"
+      @e1 button "checkbox-checked"
+    cell "b"
+      @e2 button "Blusa"
+  @e3 checkbox "Aceito" [unchecked]
+  @e4 button "Checkbox checked by default"`);
+  const linhas = resumir(p);
+  assert.equal(
+    linhas[0].trim(),
+    '| [checkbox state=unknown icon="checkbox-checked" @e1] | [Blusa @e2]',
+  );
+  assert.ok(linhas.some((l) => l.includes("[checkbox Aceito [unchecked] @e3]")));
+  assert.ok(linhas.some((l) => l.includes("[Checkbox checked by default @e4]")));
+  assert.equal(linhas.filter((l) => /^reading notice: .*state=unknown.*image/.test(l)).length, 1);
+  // O nome que aparece serve de alvo, e o desenho que muda depois do clique continua visível.
+  assert.equal(achar(p, { alvo: "checkbox", perto: "Blusa" }).ref, "@e1");
+  assert.equal(achar(p, { alvo: "checkbox-checked" }).ref, "@e1");
+  assert.match(
+    resumir(ler('L1 page\n  @e1 button "checkbox-outline-blank"'))[0],
+    /state=unknown icon="checkbox-outline-blank"/,
+  );
+  const depois = resumir(ler('L1 page\n  @e1 button "checkbox-unchecked"'));
+  assert.match(depois[0], /icon="checkbox-unchecked"/);
+  assert.ok(!resumir(ler('L1 page\n  @e1 button "Salvar"')).join().includes("reading notice"));
+});

@@ -248,6 +248,54 @@ async function provas(b) {
     );
     console.log(`    clique na linha 587 em ${Date.now() - k} ms`);
   });
+  await t("clique que a página demora a atender, ou não atende, não vira ok à toa", async () => {
+    const cliques = async () =>
+      JSON.parse(
+        (
+          await c.chamar("browser_advanced", {
+            tool: "bsk_interact",
+            args: {
+              action: "evaluate",
+              params: { expression: '"use main world"; window.cliques', unverified: true },
+            },
+          })
+        ).texto,
+      ).value;
+    const r = await agir(
+      { action: "goto", value: `${b.url}lento` },
+      { action: "click", target: "Sem efeito" },
+    );
+    assert.match(r, /2\. click "Sem efeito": sent, but the page has not reacted yet/);
+    assert.equal(await cliques(), 1);
+    assert.match(
+      await agir({ action: "click", target: "Demorado" }),
+      /"Demorado": ok[\s\S]*Lista carregada/,
+    );
+    assert.match(await agir({ action: "click", target: "Indicar produtos" }), /gone: Menu aberto/);
+    assert.equal(await cliques(), 3);
+    await espera(2600);
+    assert.match(
+      (await c.chamar("browser_look", {})).texto,
+      /url: \S+\/ofertas\nthe page moved after the last answer \(before: \S+\/lento\)[\s\S]*Recomendados/,
+    );
+  });
+  await t("clique que abre outra aba diz o endereço dela", async () => {
+    await abrir("lento");
+    const r = await agir({ action: "click", target: "Abrir em outra aba" });
+    assert.match(r, /ok, it opened another tab: http:\S+\?limpo /);
+    // A janela segue utilizável: abre o endereço novo e clica nele.
+    assert.match(await abrir("?limpo"), /Camiseta Modelo 01/);
+    assert.match(
+      await agir({ action: "click", target: "Editar", near: "Camiseta Modelo 02" }),
+      /: ok\n[\s\S]*## Editar Camiseta Modelo 02/,
+    );
+  });
+  await t("caixa que é só desenho não aparece como marcada", async () => {
+    const r = await abrir("lento");
+    assert.match(r, /\[checkbox state=unknown icon="checkbox-checked" @e\d+\]\s+Blusa listrada/);
+    assert.match(r, /\[checkbox Vestido longo \[unchecked\] @e\d+\]/);
+    assert.match(r, /reading notice: state=unknown/);
+  });
   await t("imagem da tela", async () => {
     assert.match(
       (await c.chamar("browser_look", { image: true, find: "Modelo 01" })).texto,

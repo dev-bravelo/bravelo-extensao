@@ -4,6 +4,9 @@
 const LINHA = /^( *)(?:(@e\d+) )?([\w-]+)(?: ("(?:[^"\\]|\\.)*"))?(.*)$/;
 const CAMPOS = new Set(["textbox", "searchbox", "combobox", "spinbutton", "slider"]);
 const MARCA = new Set(["checkbox", "radio", "switch", "menuitemcheckbox", "menuitemradio"]);
+// Caixa feita só de desenho: o nome do desenho vem igual nos dois estados em muitos painéis, então não prova nada.
+const ICONE_DE_CAIXA =
+  /^(checkbox|radio)(?:[-_ ](?:un)?(?:checked|check|selected|indeterminate|blank|empty|outlined?))+$/i;
 const FORTES = new Set(["heading", "dialog", "alertdialog", "alert", "status"]);
 
 export const normal = (t) =>
@@ -68,6 +71,8 @@ export function ler(vom) {
       pai: pilha.at(-1),
       nivel,
     };
+    const caixa = no.ref && !MARCA.has(no.papel) && nome.match(ICONE_DE_CAIXA);
+    if (caixa) Object.assign(no, { nome: caixa[1].toLowerCase(), icone: nome });
     no.pai.filhos.push(no);
     pilha.push(no);
   }
@@ -80,7 +85,8 @@ export function* todos(no) {
 }
 
 const temRef = (no) => Boolean(no.ref) || no.filhos.some(temRef);
-const dica = (no) => no.extra.match(/placeholder=("(?:[^"\\]|\\.)*")/)?.[1]?.slice(1, -1) ?? "";
+const dica = (no) =>
+  no.icone ?? no.extra.match(/placeholder=("(?:[^"\\]|\\.)*")/)?.[1]?.slice(1, -1) ?? "";
 const textoDe = (no) => normal([...todos(no)].map((n) => `${n.nome} ${n.extra}`).join(" "));
 
 /** Um elemento que dá para usar, como aparece ao agente: [Editar @e3], [field Preço value="10" @e4]. */
@@ -91,6 +97,8 @@ function peca(no) {
     )
     .replace("[filled] ", "")
     .trim();
+  if (no.icone)
+    return `[${no.nome} state=unknown icon="${no.icone}"${extra ? ` ${extra}` : ""} ${no.ref}]`;
   const tipo = CAMPOS.has(no.papel)
     ? "field "
     : MARCA.has(no.papel)
@@ -162,7 +170,12 @@ export function resumir({ raiz, avisos }) {
       juntas[juntas.length - 1] = `${anterior} ${l.trim()}`;
     else juntas.push(l);
   }
-  return [...juntas, ...avisos.map((a) => `reading notice: ${a}`)];
+  const notas = [...avisos];
+  if ([...todos(raiz)].some((n) => n.icone))
+    notas.push(
+      "state=unknown: only the icon of the box was read, and it may say checked on an empty box. Confirm with image before relying on it.",
+    );
+  return [...juntas, ...notas.map((a) => `reading notice: ${a}`)];
 }
 
 export class AlvoErro extends Error {}
