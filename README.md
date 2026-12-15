@@ -7,7 +7,7 @@ separada e sem tomar a sua tela. Serve a Claude, Codex, Antigravity, Cursor e qu
 Tudo roda no seu computador: a extensão conversa com um programa local (`bsk`), e o agente conversa com ele. Login,
 senha, captcha e código de verificação continuam com você.
 
-Baseada no [BrowserSkill](https://github.com/Tencent/BrowserSkill) 0.6.0 (Tencent, licença MIT). O Bravelo é
+Baseada no [BrowserSkill](https://github.com/Tencent/BrowserSkill) 0.7.0 (Tencent, licença MIT). O Bravelo é
 independente e não é afiliado à Tencent. Alguns scripts e o MCP ainda usam o nome anterior da extensão,
 `navegador-real`.
 
@@ -75,19 +75,20 @@ Copie o conteúdo da versão nova por cima da mesma pasta e clique em recarregar
 `chrome://extensions`. **Não remova a extensão:** remover apaga o nome do navegador e as preferências. Para a parte do
 agente, rode `git pull` na pasta do repositório.
 
-## Se não conectar
+## Se algo não funcionar
 
 | O que aparece | O que fazer |
 |---|---|
 | Popup "Desconectado" | `bsk status`; se o serviço estiver parado, `bsk daemon start` |
 | `bsk` não encontrado | feche e abra o terminal; o programa fica em `~/.local/bin` |
 | O Chrome sugere desativar extensões do modo do desenvolvedor | mantenha a extensão ligada |
+| O agente não consegue enviar foto ou arquivo | em `chrome://extensions`, abra **Detalhes** do Bravelo e ligue **Permitir acesso aos URLs do arquivo** |
 | O agente não mostra as ferramentas `browser_*` | abra uma conversa nova; as ferramentas entram só na sessão seguinte |
 
 ## O que muda em relação ao BrowserSkill
 
 - **Gestos de pessoa:** mouse com trajetória, clique de 60 a 150 ms, digitação tecla a tecla (ç e acentos do teclado
-  brasileiro) e rolagem em passos.
+  brasileiro), rolagem em passos e arrastar em curva. Vale também para o clique que envia arquivo e para as teclas soltas.
 - **Sem tomar a tela:** a janela do agente começa minimizada e a página segue ativa.
 - **Scripts em mundo isolado:** as leituras do agente não aparecem para a página.
 - **Pausa de antirrobô:** caiu numa página de verificação conhecida, as ações naquele site param por 60 minutos. A
@@ -134,6 +135,8 @@ git fetch upstream --tags
 git switch -c base-<versão> origin/main
 git merge ext-v<versão>
 ```
+
+Cada novidade passa pelo filtro dos gestos de pessoa antes de ficar ([AGENTS.md](AGENTS.md)).
 
 | Pasta | O que tem |
 |---|---|

@@ -233,6 +233,7 @@ export function guardedRunner<T extends CdpRunner>(cdp: T, options: ActionGuard 
               : Promise.reject(error),
           );
         input.timestamp = timing?.timestamp ?? Date.now();
+        if (timing?.deliveryWindowMs) input.deliveryWindowMs = timing.deliveryWindowMs;
         params = { ...params, timestamp: timing?.nativeTimestamp ?? input.timestamp / 1000 };
       }
       tClock = performance.now();

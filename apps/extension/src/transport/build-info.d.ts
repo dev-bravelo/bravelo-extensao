@@ -18,3 +18,5 @@ declare const __NR_BUILD_ID__: string;
 
 /** Navegador Real: development builds post timing diagnostics to a collector on 127.0.0.1:47399. */
 declare const __NR_DIAG_COLLECTOR__: boolean;
+/** Build target browser injected by WXT (`"chrome"`, `"firefox"`, etc.). */
+declare const __BSK_TARGET_BROWSER__: string;

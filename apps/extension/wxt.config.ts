@@ -18,15 +18,18 @@ const pkg = JSON.parse(readFileSync(resolve(here, "package.json"), "utf8")) as {
 };
 // Base BrowserSkill version: what `bsk` sees. The manifest carries Bravelo's own version.
 const EXTENSION_VERSION = pkg.version;
-let EXTENSION_BUILD = "unknown";
-try {
-  EXTENSION_BUILD = execFileSync("git", ["describe", "--always", "--dirty"], {
-    cwd: here,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
-  }).trim();
-} catch {
-  /* Source archives need not contain Git metadata. */
+const ENV_EXTENSION_BUILD = process.env.BSK_EXT_BUILD?.trim();
+let EXTENSION_BUILD = ENV_EXTENSION_BUILD || "unknown";
+if (!ENV_EXTENSION_BUILD) {
+  try {
+    EXTENSION_BUILD = execFileSync("git", ["describe", "--always", "--dirty"], {
+      cwd: here,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    /* Source archives need not contain Git metadata. */
+  }
 }
 const ICONS = ["logo.png", "icon-16.png", "icon-32.png", "icon-48.png", "icon-128.png"];
 // Navegador Real: unique per build, so the installed extension can tell a freshly deployed build from itself.
@@ -43,8 +46,12 @@ export default defineConfig({
   outDir: "dist",
   modules: ["@wxt-dev/module-react"],
   hooks: {
-    "build:manifestGenerated": (_wxt, manifest) => {
-      if (manifest.content_scripts?.length === 0) {
+    "build:manifestGenerated": (wxt, manifest) => {
+      if (wxt.config.browser === "firefox") {
+        // D10 (Plan B): Never inject static content scripts into user tabs on Firefox;
+        // controlled tabs receive scripts on demand via scripting.executeScript.
+        delete manifest.content_scripts;
+      } else if (manifest.content_scripts?.length === 0) {
         delete manifest.content_scripts;
       }
       if (manifest.host_permissions?.includes("<all_urls>")) {
@@ -138,6 +145,7 @@ export default defineConfig({
       __NR_DIAG_COLLECTOR__: JSON.stringify(process.env.NR_DIAG_COLLECTOR === "1"),
       __BSK_EXT_VERSION__: JSON.stringify(EXTENSION_VERSION),
       __BSK_DAEMON_WS_URL__: JSON.stringify(process.env.BSK_DAEMON_WS_URL ?? DEFAULT_DAEMON_WS_URL),
+      __BSK_TARGET_BROWSER__: JSON.stringify(env.browser ?? "chrome"),
     },
     resolve: {
       alias: {
