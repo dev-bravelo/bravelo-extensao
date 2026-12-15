@@ -131,7 +131,14 @@ def resolver(pedido, tsv):
         nomes = ", ".join(sorted(n for n in todos.values() if n.casefold() in em_uso(tsv or TSV_PADRAO))) or "nenhum"
         falhar(f'o Chrome do usuário não tem o perfil "{nome}"; perfis em uso: {nomes}')
     if len(achados) > 1:
-        falhar(f'há {len(achados)} perfis chamados "{nome}" no Chrome; peça ao usuário para renomear um deles')
+        com_ligada = [(p, n) for p, n in achados if "ligada" in extensoes(p).values()]
+        com_instalada = [(p, n) for p, n in achados if any(v is not None for v in extensoes(p).values())]
+        if len(com_ligada) == 1:
+            achados = com_ligada
+        elif len(com_instalada) == 1:
+            achados = com_instalada
+        else:
+            falhar(f'há {len(achados)} perfis chamados "{nome}" no Chrome; peça ao usuário para renomear um deles')
     pasta, nome = achados[0]
     ext, gestos = escolher(pasta, nome)
     if ext is None:
