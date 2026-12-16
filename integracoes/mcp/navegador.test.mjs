@@ -447,3 +447,93 @@ test("página que troca depois da resposta é avisada na chamada seguinte, uma v
   assert.match(r, /"Indicar" is not on screen/);
   assert.doesNotMatch((await nav.browser_look({}))[0].text, aviso);
 });
+
+const nascendo = () =>
+  new BskErro(
+    JSON.stringify({
+      code: "permission_denied",
+      message: "The initial task tab changed; synchronize before acting",
+      data: { effect_state: "none", reason: "cooperation_sync_required" },
+    }),
+  );
+/** Janela nova que recusa as primeiras navegações; até a primeira sair, a página em branco não dá para ler. */
+function janelaNova(recusas) {
+  let faltam = recusas;
+  let aberta = false;
+  const r = ensaio(
+    () =>
+      aberta
+        ? '    @e7 button "Editar"\n    @e8 button "Salvar"'
+        : falha("permission_denied", "Page frames cannot be observed: 0 (about:)", {
+            reason: "frame_unobservable",
+          }),
+    (a) => {
+      if (a.action === "start") {
+        aberta = false;
+        return { session_id: "nova" };
+      }
+      if (a.action !== "navigate") return {};
+      if (faltam-- > 0) throw nascendo();
+      aberta = true;
+    },
+  );
+  r.nav.janelas.clear();
+  r.nav.perfil = async () => "a1";
+  r.nav.livre = async () => {};
+  return r;
+}
+
+test("janela que ainda está nascendo: navega de novo sozinho, na mesma janela", async () => {
+  const { nav, acoes } = janelaNova(2);
+  assert.match(await nav.browser_open({ url: "exemplo.com" }), /state: ready[\s\S]*Editar/);
+  assert.deepEqual(
+    acoes.map((a) => a.action),
+    ["start", "navigate", "navigate", "navigate"],
+  );
+});
+
+test("janela que não navegou de jeito nenhum é fechada, e a próxima abertura começa do zero", async () => {
+  const { nav, acoes } = janelaNova(6);
+  await assert.rejects(
+    nav.browser_open({ url: "exemplo.com", profile: "Loja A" }),
+    /the window did not open the page[\s\S]*call browser_open again/,
+  );
+  assert.equal(acoes.at(-1).action, "stop");
+  assert.equal(nav.janelas.size, 0);
+  assert.match(await nav.browser_open({ url: "exemplo.com" }), /state: ready[\s\S]*Editar/);
+});
+
+test("menu que só se rearruma com o mouse em cima não conta como resposta do clique", async () => {
+  const menu = '    @e1 link "Perfil"\n    @e2 button "Marketing"\n    @e3 link "Cupons"';
+  const mexido = `${menu}\n    @e4 button "Marketing"`;
+  let clicou = 0;
+  const { nav } = ensaio((a) => {
+    if (!a.length) return menu;
+    clicou ||= Date.now();
+    return Date.now() - clicou > 1500 ? `${mexido}\n    heading "Dados da loja"` : mexido;
+  });
+  const passo = { steps: [{ action: "click", target: "Perfil" }] };
+  assert.match(await nav.browser_act(passo), /1\. click "Perfil": ok[\s\S]*Dados da loja/);
+
+  const { nav: parado } = ensaio((a) => (a.length ? mexido : menu));
+  parado.tetoReacao = 300;
+  assert.match(
+    await parado.browser_act(passo),
+    /1\. click "Perfil": ok, but the address is the same and little changed so far/,
+  );
+});
+
+test("pedido de senha sobre a página, numa conta que já entrou, oferece cancelar", async () => {
+  const senha = `    @e1 button "Campanhas"
+L2 modal
+  StaticText "Digite a sua senha para verificação"
+  @e5 textbox "Senha" [empty]
+  @e6 button "Cancelar"
+  @e7 button "Verificar"`;
+  const { nav } = ensaio([senha]);
+  const [{ text }] = await nav.browser_look({});
+  assert.match(text, /state: password .*Cancelar/);
+  assert.doesNotMatch(text, /state: login/);
+  const { nav: entrada } = ensaio(['    @e5 textbox "Senha" [empty]\n    @e7 button "Entrar"']);
+  assert.match((await entrada.browser_look({}))[0].text, /state: login/);
+});

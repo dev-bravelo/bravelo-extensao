@@ -18,6 +18,7 @@ import {
   mudancas,
   normal,
   resumir,
+  senhaPorCima,
   visivel,
 } from "./pagina.mjs";
 import { apelido, conhecidos, EXTENSAO, lembrar, nomesNoChrome } from "./perfis.mjs";
@@ -26,6 +27,7 @@ import { BskErro, Ponte, script } from "./ponte.mjs";
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 const VIEW_MAX = 8000;
 const CHANGE_MAX = 3000;
+const LINHAS_DE_CONTEUDO = 5; // menos que isso, depois de clicar num link, costuma ser só o menu se mexendo
 
 const INSTRUCTIONS = `Drives the user's own signed-in Chrome in a separate window, with human-like gestures. Flow: browser_open, then browser_look and browser_act as needed, browser_close at the end (also after a failure).
 Point at things by the name shown on screen, in the page's own language ("Adicionar nível"), with near to pick a row or block; @eN refs also work until the next reading. You never handle contexts, observation ids or waiting: send the steps you have already decided in one browser_act and read what changed. Do not write scripts to click, find or wait.
@@ -458,6 +460,7 @@ export class Navegador {
     const base = semConsulta(j.url);
     const texto = normal(j.linhas.join(" "));
     if (VERIFICA_URL.test(base)) return "verification";
+    if (j.pagina && senhaPorCima(j.pagina)) return "password";
     if (LOGIN.test(base) || /\[field (senha|password)/.test(texto)) return "login";
     if (VERIFICA_TEXTO.test(texto)) return "verification";
     if (j.linhas.length < 2) return "loading";
@@ -466,14 +469,14 @@ export class Navegador {
 
   /**
    * Espera a tela reagir e assentar. `antes` é a assinatura de antes da ação; sem reação em `reacao` ms, segue
-   * e devolve false.
+   * e devolve false. Com `basta`, mudança que não passa nele é só um começo: continua esperando e devolve "pouco".
    * O número que muda sozinho várias vezes (relógio, contador) vira "viva" e não conta como mudança. Uma vez só
    * pode ser um total recalculado, e isso o agente precisa ver.
    */
   async assentar(
     j,
     antes,
-    { reacao = 1200, teto = 6000, carga = 20_000, minimo = 0, fim = Infinity } = {},
+    { reacao = 1200, teto = 6000, carga = 20_000, minimo = 0, fim = Infinity, basta } = {},
   ) {
     j.trocas ??= new Map();
     const inicio = Date.now();
@@ -487,8 +490,8 @@ export class Navegador {
     for (;;) {
       await this.sincronizar(j);
       const agora = limpa(j.linhas);
-      if (antes !== undefined && (limpa(antes) !== agora || this.#mudouNumero(j, antes)))
-        reagiu = true;
+      if (reagiu !== true && (limpa(antes) !== agora || this.#mudouNumero(j, antes)))
+        reagiu = !basta || basta() ? true : "pouco";
       const carregando = this.estado(j) === "loading";
       const passou = Date.now() - inicio;
       if (anterior && limpa(anterior) === agora) {
@@ -498,7 +501,7 @@ export class Navegador {
           j.trocas.set(molde, (j.trocas.get(molde) ?? 0) + 1);
           if (j.trocas.get(molde) >= 3) j.vivas.add(molde);
         }
-        if (!carregando && passou >= minimo && (reagiu || passou >= reacao)) return reagiu;
+        if (!carregando && passou >= minimo && (reagiu === true || passou >= reacao)) return reagiu;
       }
       if (passou >= (carregando ? carga : teto) || Date.now() >= fim) return reagiu;
       anterior = j.linhas;
@@ -536,11 +539,13 @@ export class Navegador {
     const estado = this.estado(j);
     j.urlDita = semConsulta(j.url);
     const aviso =
-      estado === "login"
-        ? " (the user must sign in: browser_wait_user)"
-        : estado === "verification"
-          ? " (looks like a bot check; confirm by reading. If real, stop, browser_close with blocked=true, tell the user)"
-          : "";
+      estado === "password"
+        ? ` (the site asks for the password again before showing this. Only the user types it: browser_wait_user. If the task does not need this screen, click "${senhaPorCima(j.pagina)}" and go another way)`
+        : estado === "login"
+          ? " (the user must sign in: browser_wait_user)"
+          : estado === "verification"
+            ? " (looks like a bot check; confirm by reading. If real, stop, browser_close with blocked=true, tell the user)"
+            : "";
     return `state: ${estado}${aviso}\nurl: ${semConsulta(j.url)}`;
   }
 
@@ -635,7 +640,16 @@ export class Navegador {
       };
       this.janelas.set(nome, j);
       this.perfis.delete(nome);
-      erro = await this.navegar(j, url);
+      try {
+        erro = await this.navegar(j, url);
+      } catch (e) {
+        // Em branco, a janela não dá para ler nem para navegar: guardá-la prenderia a tarefa nela.
+        await this.ponte.json("bsk_session", { action: "stop", session: j.sessao }).catch(() => {});
+        this.perdeu(j);
+        throw new AlvoErro(
+          `the window did not open the page: ${e.message}. Nothing was left open; call browser_open again.`,
+        );
+      }
     }
     // Aviso de "novidade" costuma nascer logo depois de a página parecer pronta.
     await this.assentar(j, undefined, { minimo: 1200, ...(erro ? { carga: 5000 } : {}) });
@@ -710,13 +724,20 @@ export class Navegador {
         context: j.contexto,
         ...(this.pedirObservacao && !args.params?.ref ? { observation: j.observacao } : {}),
       });
-    try {
-      return await mandar();
-    } catch (e) {
-      if (!(e instanceof BskErro) || e.motivo !== "observation_required" || this.pedirObservacao)
-        throw e;
-      this.pedirObservacao = true;
-      return await mandar();
+    for (let recusas = 0; ; recusas++) {
+      try {
+        return await mandar();
+      } catch (e) {
+        if (!(e instanceof BskErro)) throw e;
+        // A janela recém-criada ainda está nascendo: o Chrome troca a aba inicial e a navegação é recusada antes de
+        // sair. Não há página para ler nem efeito para repetir, só falta tentar de novo.
+        const nascendo =
+          !j.contexto && e.motivo === "cooperation_sync_required" && !e.enviada && recusas < 5;
+        if (nascendo) await espera(100 * recusas);
+        else if (e.motivo === "observation_required" && !this.pedirObservacao)
+          this.pedirObservacao = true;
+        else throw e;
+      }
     }
   }
 
@@ -752,6 +773,14 @@ export class Navegador {
     };
     if (de(vista) !== de(j.pagina))
       throw new AlvoErro(`${alvoPedido} is another element now; use the visible name.`);
+  }
+
+  ehLink(j, p) {
+    try {
+      return achar(j.pagina, { alvo: p.target, perto: p.near, ordem: p.nth }).papel === "link";
+    } catch {
+      return false; // o próprio passo diz o que houve com o alvo
+    }
   }
 
   async passo(j, p) {
@@ -864,6 +893,8 @@ export class Navegador {
           else if (p.action === "close_popups") nota = `: ${await this.fecharAvisos(j)}`;
           else {
             for (const c of [p, ...p.only_if]) this.conferirRef(j, vista, c.target);
+            const link = p.action === "click" && this.ehLink(j, p);
+            const [urlAntes, estadoAntes] = [j.url, this.estado(j)];
             const r = await this.passo(j, p);
             saiu = true;
             const erro = typeof r === "string" ? r : undefined;
@@ -873,6 +904,15 @@ export class Navegador {
               reacao: { click: this.tetoReacao, press: 1200 }[p.action] ?? 350,
               fim: fim + 5000,
               ...(erro ? { carga: 5000 } : {}),
+              // Link existe para levar a outro lugar: o menu se mexer com o mouse em cima ainda não é a resposta.
+              ...(link
+                ? {
+                    basta: () =>
+                      j.url !== urlAntes ||
+                      this.estado(j) !== estadoAntes ||
+                      mudancas(antes, j.linhas, j.vivas).novas.length >= LINHAS_DE_CONTEUDO,
+                  }
+                : {}),
             });
             if (erro && this.estado(j) === "loading")
               throw new AlvoErro(`the page did not open: ${erro}`);
@@ -885,7 +925,9 @@ export class Navegador {
                   `${rotulo}: sent, but the page has not reacted yet; look again, with image if needed, before repeating it`,
                 );
                 break;
-              }
+              } else if (reagiu === "pouco")
+                nota =
+                  ", but the address is the same and little changed so far; if this link should open a page, look again before repeating it";
             }
             if (p.action === "press" && !reagiu) nota = ", no visible change yet";
             if (p.action === "fill") {
@@ -947,7 +989,7 @@ export class Navegador {
       if (
         !parou &&
         agora !== estadoInicio &&
-        ["login", "verification"].includes(agora) &&
+        ["login", "password", "verification"].includes(agora) &&
         i + 1 < passos.length
       ) {
         parou = `page went to ${agora}`;

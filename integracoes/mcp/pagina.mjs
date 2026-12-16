@@ -290,6 +290,22 @@ export function botaoDeFechar({ raiz }) {
   };
 }
 
+/**
+ * Pedido de senha aberto por cima da página, com saída: o site confere de novo quem já entrou. Devolve o nome do
+ * botão que cancela.
+ */
+const CANCELAR = /^(cancelar|cancel|voltar|back)$/;
+export function senhaPorCima({ raiz }) {
+  const base =
+    raiz.filhos.find((c) => c.nome !== "page" && !/occluded/.test(c.extra)) ??
+    [...todos(raiz)].find((n) => /dialog/.test(n.papel));
+  if (!base) return undefined;
+  const usaveis = [...todos(base)].filter((n) => n.ref);
+  if (!usaveis.some((n) => CAMPOS.has(n.papel) && /^(senha|password)/.test(normal(n.nome))))
+    return undefined;
+  return usaveis.find((n) => CANCELAR.test(normal(n.nome)) || FECHAR.test(normal(n.nome)))?.nome;
+}
+
 /** Assinatura que ignora referências e números que correm sozinhos (relógio, contador). */
 export const assinatura = (linhas) => linhas.map((l) => l.replace(/ ?@e\d+/g, ""));
 
