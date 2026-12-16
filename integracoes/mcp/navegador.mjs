@@ -19,10 +19,11 @@ import {
   normal,
   resumir,
   senhaPorCima,
+  todos,
   visivel,
 } from "./pagina.mjs";
 import { apelido, conhecidos, EXTENSAO, lembrar, nomesNoChrome } from "./perfis.mjs";
-import { BskErro, Ponte, script } from "./ponte.mjs";
+import { BskErro, CHROME, Ponte, script, tela } from "./ponte.mjs";
 
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 const VIEW_MAX = 8000;
@@ -235,6 +236,7 @@ function passosDe(steps) {
 export class Navegador {
   constructor(ponte = new Ponte()) {
     this.ponte = ponte;
+    this.tela = tela;
     this.janelas = new Map();
     this.perfis = new Map(); // tarefa que perdeu a janela: reabre no mesmo perfil
     this.nomes = new Map();
@@ -435,6 +437,11 @@ export class Navegador {
         });
         j.url = d.page_url;
         j.falhou = false;
+        // O que já deu para usar nesta página: serve para dizer que sumiu, em vez de parecer que nunca existiu.
+        const pagina = semConsulta(j.url);
+        if (j.vistos?.pagina !== pagina) j.vistos = { pagina, nomes: new Set() };
+        for (const n of todos(j.pagina.raiz))
+          if (n.ref && n.nome) j.vistos.nomes.add(normal(n.nome));
         j.titulo = d.title;
         return j;
       } catch (e) {
@@ -521,11 +528,22 @@ export class Navegador {
     return [`the page moved after the last answer (before: ${j.urlDita})`];
   }
 
+  async abasDaTarefa(j) {
+    const { dados } = await this.ponte.json("bsk_tabs", { action: "list", session: j.sessao });
+    return (dados.tabs ?? []).filter((a) => a.scope === "agent");
+  }
+
+  /** Devolve a tela a quem a tinha, só se o Chrome subiu por causa de uma aba aberta por este clique. */
+  async devolverTela(j, dono) {
+    if (!dono || dono === CHROME || (await this.tela.naFrente()) !== CHROME) return;
+    const abas = await this.abasDaTarefa(j).catch(() => []);
+    if (abas.some((a) => !j.abas?.has(a.tab_id))) await this.tela.devolver(dono);
+  }
+
   /** Endereço da aba que apareceu na janela da tarefa desde a última conferência. A primeira chamada só anota. */
   async abaNova(j) {
     try {
-      const { dados } = await this.ponte.json("bsk_tabs", { action: "list", session: j.sessao });
-      const abas = (dados.tabs ?? []).filter((a) => a.scope === "agent");
+      const abas = await this.abasDaTarefa(j);
       const nova = j.abas && abas.findLast((a) => !j.abas.has(a.tab_id));
       j.abas = new Set(abas.map((a) => a.tab_id));
       if (!nova) return undefined;
@@ -895,8 +913,10 @@ export class Navegador {
             for (const c of [p, ...p.only_if]) this.conferirRef(j, vista, c.target);
             const link = p.action === "click" && this.ehLink(j, p);
             const [urlAntes, estadoAntes] = [j.url, this.estado(j)];
+            const dono = p.action === "click" ? await this.tela.naFrente() : undefined;
             const r = await this.passo(j, p);
             saiu = true;
+            await this.devolverTela(j, dono);
             const erro = typeof r === "string" ? r : undefined;
             const troca = ["goto", "back", "reload"].includes(p.action);
             const reagiu = await this.assentar(j, troca ? undefined : antes, {
@@ -918,9 +938,13 @@ export class Navegador {
               throw new AlvoErro(`the page did not open: ${erro}`);
             if (p.action === "click") {
               const aba = await this.abaNova(j);
-              if (aba)
+              if (aba) {
                 nota = `, it opened another tab: ${aba} (this window still reads the first one; browser_open that address to work on it)`;
-              else if (!reagiu) {
+                // Os passos seguintes foram pensados para a página que abriu, não para esta.
+                if (i + 1 < passos.length)
+                  parou =
+                    "the click opened another tab, and the next steps would run on the old page";
+              } else if (!reagiu) {
                 feito.push(
                   `${rotulo}: sent, but the page has not reacted yet; look again, with image if needed, before repeating it`,
                 );
@@ -978,6 +1002,9 @@ export class Navegador {
             `${rotulo}: ${talvez ? "MAY HAVE BEEN SENT, check the page before doing it again" : "not done"}`,
           );
           parou = e.message;
+          if (sumiu && j.vistos?.nomes.has(normal(p.target)))
+            parou +=
+              " It was usable on this page earlier and left the reading after a scroll or an update. Scroll back once; if it does not return, the reload action brings the page back (it discards unsaved fields).";
           await this.sincronizar(j).catch((erro) => {
             semLeitura = true;
             parou += `\n${erro.message}`;

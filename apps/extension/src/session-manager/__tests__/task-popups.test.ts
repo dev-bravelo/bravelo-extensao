@@ -112,7 +112,7 @@ it.each([
     f.open(10, 20);
     f.open(20, 21);
   });
-  await vi.advanceTimersByTimeAsync(100);
+  await vi.advanceTimersByTimeAsync(400);
   await work;
   expect(f.task.observedTabs).toEqual(new Set([20, 21]));
   expect(f.task.agentCreatedTabs).toEqual(new Set([10]));
@@ -138,9 +138,10 @@ it.each([
     },
     () => overlay.activateAgentSession("one"),
   );
-  await vi.advanceTimersByTimeAsync(100);
+  await vi.advanceTimersByTimeAsync(400);
   await work;
   expect(shouldShowAgentControlOverlay(overlay.snapshot())).toBe(true);
+  f.task.agentPopupTabs?.delete(20); // the person touched it: from here on it is theirs
   // Closing the home tab can activate the popup and push control again.
   const remove = f.api.remove.getMockImplementation()!;
   f.api.remove.mockImplementation(async (id) => {
@@ -167,6 +168,22 @@ it.each([
   expect(f.api.remove).not.toHaveBeenCalledWith(20);
   expect(f.removeWindow).not.toHaveBeenCalledWith(10);
   expect(f.tabs.has(20)).toBe(true);
+});
+
+it("closes the popup the agent opened, and its window, when nobody touched it", async () => {
+  const f = await fixture();
+  const work = withTaskPopups(f.manager, { session_id: "one" }, async (input) => {
+    input(10);
+    f.open(10, 20);
+  });
+  await vi.advanceTimersByTimeAsync(400);
+  await work;
+  expect(f.task.agentPopupTabs).toEqual(new Set([20]));
+  const deps = { tabManagement: f.deps, tabsQuery: f.api };
+  const result = await handleSessionStop(f.manager, { session_id: "one" }, deps);
+  expect(result).not.toHaveProperty("window_released");
+  expect(f.removeWindow).toHaveBeenCalledWith(10);
+  expect(f.manager.get("one")).toBeNull();
 });
 
 it.each([
@@ -239,7 +256,7 @@ it("does not monitor action preparation or long work without native input", asyn
     input(10);
     f.open(10, 22);
   });
-  await vi.advanceTimersByTimeAsync(100);
+  await vi.advanceTimersByTimeAsync(400);
   await work;
   expect(f.task.observedTabs).toEqual(new Set([22]));
 });
@@ -249,10 +266,10 @@ it("does not extend the input window or add a tail for unrelated tab creation", 
   const work = withTaskPopups(f.manager, { session_id: "one" }, async (input) => {
     input(10);
     f.open(11, 30, 500);
-    await vi.advanceTimersByTimeAsync(101);
+    await vi.advanceTimersByTimeAsync(401);
     f.open(10, 20);
   });
-  await vi.advanceTimersByTimeAsync(100);
+  await vi.advanceTimersByTimeAsync(400);
   await work;
   expect(f.task.observedTabs?.size ?? 0).toBe(0);
   expect(f.opened.listeners.size).toBe(0);
@@ -267,7 +284,7 @@ it("leaves cross-window popups unclaimed, borrowable and safe from the original 
     f.open(10, 20, 500);
     f.open(20, 21);
   });
-  await vi.advanceTimersByTimeAsync(100);
+  await vi.advanceTimersByTimeAsync(400);
   await work;
   expect(f.api.move).not.toHaveBeenCalled();
   expect(isAgentControlledTab(f.task, 20)).toBe(false);
@@ -294,12 +311,13 @@ it("adopts same-window iframe popups non-destructively and rejects another task'
     f.open(10, 20, 10, 4);
     f.open(11, 21);
   });
-  await vi.advanceTimersByTimeAsync(100);
+  await vi.advanceTimersByTimeAsync(400);
   await work;
   expect(f.task.observedTabs).toEqual(new Set([20]));
   expect(isAgentControlledTab(f.task, 20)).toBe(true);
   expect(isAgentControlledTab(f.task, 21)).toBe(false);
   expect(f.task.agentCreatedTabs.has(20)).toBe(false);
+  f.task.agentPopupTabs?.delete(20); // touched by the person
   const stopped = await handleSessionStop(
     f.manager,
     { session_id: "one" },
@@ -323,7 +341,7 @@ it.each([
     if (kind === "moved") f.tabs.get(10)!.windowId = 500;
     f.open(10, 20);
   });
-  await vi.advanceTimersByTimeAsync(100);
+  await vi.advanceTimersByTimeAsync(400);
   await work;
   expect(f.task.observedTabs?.size ?? 0).toBe(0);
 });
@@ -338,7 +356,7 @@ it("bounds candidate queries and prevents late claims after the RPC result", asy
     f.open(10, 20);
     return 42;
   });
-  await vi.advanceTimersByTimeAsync(600);
+  await vi.advanceTimersByTimeAsync(900);
   expect(await work).toBe(42);
   gate.resolve({ id: 20, windowId: 10 } as chrome.tabs.Tab);
   await vi.advanceTimersByTimeAsync(0);
@@ -396,7 +414,7 @@ it.each([
   if (change === "reservation") f.manager.tryReserveBorrow(20, "two");
   if (change === "target detached") for (const fn of f.detached.listeners) fn(20);
   gate.resolve({ id: 20, windowId: 10 } as chrome.tabs.Tab);
-  await vi.advanceTimersByTimeAsync(100);
+  await vi.advanceTimersByTimeAsync(400);
   await work;
   expect(f.task.observedTabs?.has(20) ?? false).toBe(false);
 });
@@ -419,7 +437,7 @@ it("rejects duplicate borrowing of created and observed targets across sessions"
   expect(isAgentControlledTab(f.task, 20)).toBe(false);
 });
 
-it("observes late events until 100ms after the last input without extending for events", async () => {
+it("observes late events until 400ms after the last input without extending for events", async () => {
   const f = await fixture();
   let actionReturned = false;
   let settled = false;
@@ -438,7 +456,7 @@ it("observes late events until 100ms after the last input without extending for 
   await vi.advanceTimersByTimeAsync(50);
   f.open(10, 20);
   f.open(11, 30, 500);
-  await vi.advanceTimersByTimeAsync(49);
+  await vi.advanceTimersByTimeAsync(349);
   expect(settled).toBe(false);
   expect(f.task.observedTabs).toEqual(new Set([20]));
   await vi.advanceTimersByTimeAsync(1);
@@ -505,8 +523,9 @@ it("preserves observed tabs and their window when the final tab query fails", as
     input(10);
     f.open(10, 20);
   });
-  await vi.advanceTimersByTimeAsync(100);
+  await vi.advanceTimersByTimeAsync(400);
   await work;
+  f.task.agentPopupTabs?.delete(20); // touched by the person
   const baseQuery = f.api.query.getMockImplementation()!;
   f.api.query
     .mockImplementationOnce(baseQuery)

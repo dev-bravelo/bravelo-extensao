@@ -45,12 +45,33 @@ export interface AgentWindowCreateOptions {
 /** Initial tab URL for every new session's Agent Window. */
 export const AGENT_WINDOW_HOME = "about:blank";
 
-async function isLinuxPlatform(): Promise<boolean> {
+async function platform(): Promise<string | undefined> {
   if (typeof chrome === "undefined" || typeof chrome.runtime?.getPlatformInfo !== "function") {
-    return false;
+    return undefined;
   }
-  const info = await chrome.runtime.getPlatformInfo().catch(() => undefined);
-  return info?.os === "linux";
+  return (await chrome.runtime.getPlatformInfo().catch(() => undefined))?.os;
+}
+
+/**
+ * Bravelo: give a background Agent Window the whole usable screen without bringing it forward. Chrome opens it at the
+ * size of the last window, and wide seller tables get squeezed. Only the size is best effort; staying minimized is not.
+ */
+async function fillScreen(win: chrome.windows.Window, minimized: boolean): Promise<void> {
+  const id = win.id as number;
+  let state: string | undefined = win.state;
+  const displays = await chrome.system?.display?.getInfo?.().catch(() => undefined);
+  const area = (displays?.find((d) => d.isPrimary) ?? displays?.[0])?.workArea;
+  if (minimized && state !== undefined && state !== "minimized") {
+    state = (await chrome.windows.update(id, { state: "minimized" }))?.state;
+  }
+  if (!area) return;
+  const { left, top, width, height } = area;
+  const sized = await chrome.windows
+    .update(id, { left, top, width, height })
+    .catch(() => undefined);
+  if (minimized && sized?.state !== undefined && sized.state !== "minimized") {
+    await chrome.windows.update(id, { state: "minimized" });
+  }
 }
 
 export const chromeAgentWindowApi: AgentWindowApi = {
@@ -69,11 +90,12 @@ export const chromeAgentWindowApi: AgentWindowApi = {
     // `ShowInactive()`, stealing X11 focus. Moving a pre-created inactive tab via
     // `tabId` skips `Navigate()` so `ShowInactive()` maps with `_NET_WM_USER_TIME=0`.
     let seedTabId: number | undefined;
+    const os = await platform();
     if (
       !focused &&
       typeof chrome.windows.getAll === "function" &&
       typeof chrome.tabs?.create === "function" &&
-      (await isLinuxPlatform())
+      os === "linux"
     ) {
       const windows = await chrome.windows.getAll({ windowTypes: ["normal"] }).catch(() => []);
       const candidates = windows.filter(
@@ -97,7 +119,9 @@ export const chromeAgentWindowApi: AgentWindowApi = {
       // transition sized background windows immediately after creation.
       win = await chrome.windows.create({
         type: "normal",
-        focused,
+        // Bravelo: on macOS an explicit `focused: false` takes Chrome's "show inactive" path, which paints the
+        // window even when it was asked to start minimized.
+        ...(minimized && !opts.size && os === "mac" ? {} : { focused }),
         ...(minimized && !opts.size ? { state: "minimized" } : {}),
         incognito,
         ...(seedTabId !== undefined ? { tabId: seedTabId } : { url }),
@@ -115,6 +139,14 @@ export const chromeAgentWindowApi: AgentWindowApi = {
     if (minimized && opts.size && typeof chrome.windows.update === "function") {
       try {
         await chrome.windows.update(win.id, { state: "minimized" });
+      } catch (err) {
+        await chrome.windows.remove?.(win.id).catch(() => {});
+        throw err;
+      }
+    }
+    if (!focused && !opts.size && (os === "mac" || os === "win")) {
+      try {
+        await fillScreen(win, minimized);
       } catch (err) {
         await chrome.windows.remove?.(win.id).catch(() => {});
         throw err;

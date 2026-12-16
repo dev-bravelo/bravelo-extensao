@@ -28,6 +28,10 @@ export interface SessionContext {
   agentCreatedTabs: Set<number>;
   /** Observed same-window popups: controllable, but preserved by session stop. */
   observedTabs?: Set<number>;
+  /** Bravelo: the window was put back down after a popup; the state Chrome reports for it cannot be trusted. */
+  windowLowered?: boolean;
+  /** Bravelo: observed popups the agent's own input opened and nobody touched; session stop closes them. */
+  agentPopupTabs?: Set<number>;
   /** Unclassified arrivals and failed external moves must not become implicit tool targets. */
   pendingRoutingTabs?: Set<number>;
   /** User-opened tabs retained in this Agent Window; excluded from implicit tool targeting. */
@@ -307,6 +311,7 @@ export class SessionManager {
     for (const ctx of this.sessions.values()) {
       const removedCreated = ctx.agentCreatedTabs.delete(tabId);
       const removedObserved = ctx.observedTabs?.delete(tabId) ?? false;
+      ctx.agentPopupTabs?.delete(tabId);
       const removedTemp = ctx.temporaryInputTabs?.delete(tabId) ?? false;
       ctx.pendingRoutingTabs?.delete(tabId);
       ctx.userAddedTabs?.delete(tabId);
@@ -369,6 +374,7 @@ export class SessionManager {
       if (ctx.observedTabs?.has(removedTabId)) {
         ctx.observedTabs.add(addedTabId);
         ctx.observedTabs.delete(removedTabId);
+        if (ctx.agentPopupTabs?.delete(removedTabId)) ctx.agentPopupTabs.add(addedTabId);
         controlled = true;
       }
       if (ctx.pendingRoutingTabs?.has(removedTabId)) {

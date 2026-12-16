@@ -226,8 +226,12 @@ export function achar({ raiz }, { alvo, perto, ordem }) {
       .filter((n) => palavras.some((p) => normal(n.nome).includes(p)))
       .slice(0, 6);
     const coberta = raiz.filhos.some((c) => /occluded/.test(c.extra));
+    // Título, opção já escolhida e botão desligado aparecem na leitura, só que sem nada para apontar.
+    const soTexto = [...todos(raiz)].some(
+      (n) => !n.ref && n.nome.length < 200 && contem(normal(n.nome), q),
+    );
     throw new AlvoErro(
-      `"${alvo}" is not on screen.${coberta ? " A layer covers the page: use what is on it, or the close_popups action." : ""}${parecidos.length ? ` Similar: ${parecidos.map(peca).join(", ")}` : ""}`,
+      `"${alvo}" is not on screen${soTexto ? " as something to act on: it is only text now (a title, the current option or a disabled control)" : ""}.${coberta ? " A layer covers the page: use what is on it, or the close_popups action." : ""}${parecidos.length ? ` Similar: ${parecidos.map(peca).join(", ")}` : ""}`,
     );
   }
   if (perto) {

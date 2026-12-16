@@ -20,6 +20,28 @@ function caminhoBsk() {
   return fs.existsSync(local) ? local : "bsk";
 }
 
+/**
+ * No macOS, aba nova traz o Chrome inteiro para a frente, e a extensão não consegue devolver a tela a outro programa.
+ * No Windows, esconder a janela já devolve a vez ao programa de antes.
+ */
+export const CHROME = "com.google.Chrome";
+const rodar = (programa, args) =>
+  new Promise((ok) =>
+    execFile(programa, args, { timeout: 2000 }, (erro, saida) => ok(erro ? "" : saida)),
+  );
+export const tela = {
+  async naFrente() {
+    if (process.platform !== "darwin") return undefined;
+    const id = (await rodar("lsappinfo", ["front"])).trim();
+    return id
+      ? (await rodar("lsappinfo", ["info", "-only", "bundleid", id])).match(
+          /bundleID="([^"]+)"/,
+        )?.[1]
+      : undefined;
+  },
+  devolver: (programa) => rodar("open", ["-b", programa]),
+};
+
 export class BskErro extends Error {
   constructor(texto) {
     let d = {};

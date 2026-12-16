@@ -63,4 +63,17 @@ except Exception:
 ') || true
 [[ -n "${ctx:-}" && -n "${obs:-}" ]] || { echo "FAIL sessão $SID: o sync não devolveu contexto (a sessão existe? bsk session list)"; exit 1; }
 
-"$BSK" "$@" --session "$SID" --context "$ctx" --observation "$obs"
+# Aba nova traz o Chrome inteiro para a frente. A extensão esconde a janela de novo; devolver a tela ao programa em
+# que o usuário estava só dá por aqui, e só quando foi este clique que abriu a aba.
+CHROME="com.google.Chrome"
+na_frente() { lsappinfo info -only bundleid "$(lsappinfo front 2>/dev/null)" 2>/dev/null | sed -n 's/.*bundleID="\([^"]*\)".*/\1/p' || true; }
+abas() { "$BSK" tab list --session "$SID" 2>/dev/null | awk '$2 == "agent"' | wc -l | tr -d ' ' || true; }
+dono=""; tinha=0
+if [[ "$1" == click ]]; then dono="$(na_frente)"; tinha="$(abas)"; fi
+
+rc=0
+"$BSK" "$@" --session "$SID" --context "$ctx" --observation "$obs" || rc=$?
+if [[ -n "$dono" && "$dono" != "$CHROME" && "$(na_frente)" == "$CHROME" && "$(abas)" -gt "$tinha" ]]; then
+  open -b "$dono" >/dev/null 2>&1 || true
+fi
+exit "$rc"

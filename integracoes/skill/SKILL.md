@@ -214,8 +214,9 @@ mais solto. O porquê de cada regra, o que foi medido e onde a extensão ainda f
 - Com `gestos=humanos`, a janela do agente pode ficar minimizada: é a escolha do usuário no popup ("Abrir janelas do
   agente minimizadas") e não toma a tela dele. Com "Manter a página visível" ligado a página segue desenhando e o
   ponteiro mantém a trajetória (medido em 08/12/2026, em página local). Não mude o estado da janela por conta própria.
-- Maximizar (`scripts/acao.sh <id> window resize --width 7680 --height 7680`, os dois no máximo) traz a janela para a
-  frente do usuário: use só quando a página não couber ou ele pedir. Com `gestos=instantaneos` não use: ali o mesmo
+- A janela já nasce com o espaço da tela inteira, sem aparecer (builds a partir de 15/12/2026): não é preciso
+  redimensionar. Maximizar (`scripts/acao.sh <id> window resize --width 7680 --height 7680`, os dois no máximo) traz a
+  janela para a frente do usuário: só se ele pedir. Com `gestos=instantaneos` não use: ali o mesmo
   comando deixa a janela fora da tela.
 - Sinal de que a trajetória está sendo cortada: cada clique passa a demorar bem mais que 1 a 3 s. A extensão vai direto
   ao alvo quando a página demora a desenhar; em site vigiado, pare e avise em vez de seguir.

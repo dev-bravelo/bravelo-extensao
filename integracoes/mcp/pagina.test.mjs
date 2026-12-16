@@ -72,6 +72,15 @@ test("com dúvida não escolhe: devolve a lista", () => {
   assert.throws(() => achar(p, { alvo: "@e99" }), /no longer on screen/);
 });
 
+test("nome que está na página só como texto não é dado como ausente", () => {
+  const p = ler('L1 page\n  StaticText "Próximo"\n  @e1 button "Anterior"');
+  assert.throws(
+    () => achar(p, { alvo: "Próximo" }),
+    /not on screen as something to act on: it is only text/,
+  );
+  assert.throws(() => achar(p, { alvo: "Salvar" }), /"Salvar" is not on screen\./);
+});
+
 test("conferência de preço não aceita parte de outro número", () => {
   const p = ler(PAGINA);
   assert.equal(visivel(p, "R$ 5,90", "Modelo 1"), true);

@@ -537,6 +537,7 @@ export class CooperationController implements ControlAuthority {
     state.bootstrap = false;
     state.intervened = true;
     // Preserve pages the person actually touched through the existing cleanup path.
+    session.agentPopupTabs?.delete(state.tabId);
     if (session.agentCreatedTabs.delete(state.tabId))
       (session.observedTabs ??= new Set()).add(state.tabId);
     this.sessionActivity(state.sessionId);

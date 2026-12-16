@@ -358,6 +358,14 @@ async function stopSession(
     // Agent Window directly once Step 5 confirms no user tabs remain.
     const deferredAgentTabs = new Set<number>();
 
+    // Bravelo: popups the agent opened are its own litter. Releasing them left one stray window per task.
+    if (tabsApi && queryApi) {
+      for (const tabId of ctx.agentPopupTabs ?? []) {
+        if (ctx.observedTabs?.delete(tabId)) ctx.agentCreatedTabs.add(tabId);
+      }
+      ctx.agentPopupTabs?.clear();
+    }
+
     if (tabsApi) {
       // Close each agent-created tab that still exists.
       const agentCreatedTabIds = Array.from(ctx.agentCreatedTabs);

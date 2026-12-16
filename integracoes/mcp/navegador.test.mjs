@@ -121,6 +121,7 @@ function ensaio(paginas, aoAgir = () => ({})) {
     },
   };
   const nav = new Navegador(ponte);
+  nav.tela = { naFrente: async () => undefined, devolver: async () => {} };
   nav.janelas.set("main", {
     nome: "main",
     navegador: "a1",
@@ -413,6 +414,71 @@ test("clique que abre outra aba diz qual, em vez de parecer sem efeito", async (
   const s = await clicar();
   assert.match(s, /has not reacted yet/);
   assert.doesNotMatch(s, /another tab/);
+});
+
+test("clique que abre outra aba para a sequência: o resto era para a página nova", async () => {
+  const { nav, acoes } = ensaio(['    @e7 button "Detalhes"\n    @e8 button "Salvar"']);
+  nav.tetoReacao = 300;
+  const tabs = [{ tab_id: 2, url: "https://loja.test/a", scope: "agent" }];
+  const json = nav.ponte.json;
+  nav.ponte.json = async (nome, a) => {
+    if (nome === "bsk_tabs") return { dados: { tabs: [...tabs] } };
+    if (a.action === "click")
+      tabs.push({ tab_id: 3, url: "https://loja.test/nova", scope: "agent" });
+    return json(nome, a);
+  };
+  const r = await nav.browser_act({
+    steps: [
+      { action: "click", target: "Detalhes" },
+      { action: "wait", value: "Regras" },
+      { action: "click", target: "Salvar" },
+    ],
+  });
+  assert.match(r, /1\. click "Detalhes": ok, it opened another tab: https:\/\/loja\.test\/nova/);
+  assert.match(r, /stopped: the click opened another tab[\s\S]*not run: steps 2 to 3/);
+  assert.equal(acoes.filter((a) => a.action === "click").length, 1);
+});
+
+test("aba nova que traz o Chrome para a frente devolve a tela a quem a tinha", async () => {
+  const caso = async (abre, antes) => {
+    const { nav } = ensaio(['    @e7 button "Detalhes"']);
+    nav.tetoReacao = 300;
+    const tabs = [{ tab_id: 2, url: "https://loja.test/a", scope: "agent" }];
+    const devolvidos = [];
+    let frente = antes;
+    nav.tela = { naFrente: async () => frente, devolver: async (p) => devolvidos.push(p) };
+    const json = nav.ponte.json;
+    nav.ponte.json = async (nome, a) => {
+      if (nome === "bsk_tabs") return { dados: { tabs: [...tabs] } };
+      if (a.action === "click") {
+        frente = "com.google.Chrome";
+        if (abre) tabs.push({ tab_id: 3, url: "https://loja.test/nova", scope: "agent" });
+      }
+      return json(nome, a);
+    };
+    await nav.browser_act({ steps: [{ action: "click", target: "Detalhes" }] });
+    return devolvidos;
+  };
+  assert.deepEqual(await caso(true, "org.exemplo.editor"), ["org.exemplo.editor"]);
+  // A pessoa foi ao Chrome por conta própria durante o clique, ou já estava nele: não mexe.
+  assert.deepEqual(await caso(false, "org.exemplo.editor"), []);
+  assert.deepEqual(await caso(true, "com.google.Chrome"), []);
+});
+
+test("botão que sumiu depois de rolar é dito como sumido, com o caminho de volta", async () => {
+  const { nav } = ensaio((a) =>
+    a.length ? '    @e8 button "Sair"' : '    @e7 button "Indicados"\n    @e8 button "Sair"',
+  );
+  nav.tetoReacao = 300;
+  const r = await nav.browser_act({
+    steps: [
+      { action: "scroll", value: "2000" },
+      { action: "click", target: "Indicados" },
+    ],
+  });
+  assert.match(r, /"Indicados" is not on screen[\s\S]*usable on this page earlier[\s\S]*reload/);
+  const s = await nav.browser_act({ steps: [{ action: "click", target: "Nunca houve" }] });
+  assert.doesNotMatch(s, /usable on this page earlier/);
 });
 
 test("tecla sem efeito visível não passa por concluída", async () => {

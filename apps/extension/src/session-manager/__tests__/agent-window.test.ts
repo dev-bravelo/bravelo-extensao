@@ -145,6 +145,61 @@ describe("chromeAgentWindowApi.create", () => {
     });
   });
 
+  describe.each(["mac", "win"])("minimized on %s", (os) => {
+    const workArea = { left: 0, top: 33, width: 1470, height: 834 };
+    const update = vi.fn();
+    beforeEach(() => {
+      update.mockReset().mockResolvedValue({ id: 100, state: "minimized" });
+      create.mockResolvedValue({ id: 100, state: "minimized" });
+      vi.stubGlobal("chrome", {
+        windows: { create, update, remove: vi.fn().mockResolvedValue(undefined) },
+        runtime: { getPlatformInfo: vi.fn().mockResolvedValue({ os }) },
+        system: {
+          display: { getInfo: async () => [{ workArea: {} }, { isPrimary: true, workArea }] },
+        },
+      });
+    });
+
+    it("is born minimized and takes the whole usable screen", async () => {
+      await chromeAgentWindowApi.create(AGENT_WINDOW_HOME, { minimized: true });
+      expect(create).toHaveBeenCalledWith({
+        type: "normal",
+        ...(os === "mac" ? {} : { focused: false }),
+        state: "minimized",
+        incognito: false,
+        url: AGENT_WINDOW_HOME,
+      });
+      expect(update).toHaveBeenCalledExactlyOnceWith(100, workArea);
+    });
+
+    it("takes the whole usable screen too when the person chose to see the window", async () => {
+      create.mockResolvedValue({ id: 100, state: "normal" });
+      update.mockResolvedValue({ id: 100, state: "normal" });
+      await chromeAgentWindowApi.create(AGENT_WINDOW_HOME, {});
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({ focused: false }));
+      expect(update).toHaveBeenCalledExactlyOnceWith(100, workArea);
+    });
+
+    it("goes back to minimized if Chrome shows it at birth or on resize", async () => {
+      create.mockResolvedValue({ id: 100, state: "normal" });
+      update.mockResolvedValueOnce({ id: 100, state: "minimized" });
+      update.mockResolvedValueOnce({ id: 100, state: "normal" });
+      await chromeAgentWindowApi.create(AGENT_WINDOW_HOME, { minimized: true });
+      expect(update.mock.calls).toEqual([
+        [100, { state: "minimized" }],
+        [100, workArea],
+        [100, { state: "minimized" }],
+      ]);
+    });
+
+    it("keeps working when the size is refused", async () => {
+      update.mockRejectedValue(new Error("invalid bounds"));
+      await expect(
+        chromeAgentWindowApi.create(AGENT_WINDOW_HOME, { minimized: true }),
+      ).resolves.toMatchObject({ windowId: 100 });
+    });
+  });
+
   it("keeps explicitly focused Agent Windows visible even when minimized is requested", async () => {
     await chromeAgentWindowApi.create(AGENT_WINDOW_HOME, { focused: true, minimized: true });
 

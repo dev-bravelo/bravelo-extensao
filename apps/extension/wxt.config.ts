@@ -79,6 +79,7 @@ export default defineConfig({
       "tabs",
       "tabGroups",
       "storage",
+      "system.display",
       "webNavigation",
     ],
     host_permissions: ["<all_urls>"],

@@ -2,7 +2,9 @@ import { isAgentControlledTab, type SessionManager } from "./manager";
 import { watchPopupFocus } from "./popup-focus";
 import { beginTabCreation } from "./tab-creation";
 
-const INPUT_WINDOW_MS = 100;
+// Upstream waits 100 ms. With the window minimized, Chrome announces the new tab 130 to 190 ms after the input (measured
+// on macOS on 15/12/2026), so the popup went unnoticed: the window stayed up and the tab was left behind.
+const INPUT_WINDOW_MS = 400;
 const CANDIDATE_BUDGET_MS = 500;
 
 /** Browser source relationships are not proof of creation by an agent.
@@ -22,7 +24,7 @@ export async function withTaskPopups<T>(
   const task = params.session_id ? manager.get(params.session_id) : null;
   const targets = globalThis.chrome?.webNavigation?.onCreatedNavigationTarget;
   if (!task || !targets || signal?.aborted) return run(() => {});
-  const focus = watchPopupFocus(task.agentWindowId);
+  const focus = watchPopupFocus(task.agentWindowId, task);
   let observedPopup = false;
   let finishCreation: (() => void) | undefined;
   let active = true;
@@ -82,8 +84,9 @@ export async function withTaskPopups<T>(
           manager.findControllingSession(tabId)
         )
           return false;
-        // Non-destructive authority: stop releases this tab and preserves its window.
+        // Non-destructive authority until stop; a page the person touches leaves `agentPopupTabs` and is preserved.
         (task.observedTabs ??= new Set()).add(tabId);
+        (task.agentPopupTabs ??= new Set()).add(tabId);
         observedPopup = true;
         onClaimed?.(tabId, tab.windowId);
         return true;
