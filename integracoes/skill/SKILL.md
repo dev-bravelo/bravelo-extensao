@@ -218,6 +218,9 @@ mais solto. O porquê de cada regra, o que foi medido e onde a extensão ainda f
   redimensionar. Maximizar (`scripts/acao.sh <id> window resize --width 7680 --height 7680`, os dois no máximo) traz a
   janela para a frente do usuário: só se ele pedir. Com `gestos=instantaneos` não use: ali o mesmo
   comando deixa a janela fora da tela.
+- **Clique que abre outra aba** é o único que ainda traz o Chrome para a frente: quem faz isso é o próprio Chrome, e
+  Cmd+clique não evita. A janela se esconde e a tela volta ao programa do usuário em cerca de 1 segundo, pelo MCP ou
+  pelo `acao.sh`. Já sabe o endereço? Abra direto, em vez de clicar no link.
 - Sinal de que a trajetória está sendo cortada: cada clique passa a demorar bem mais que 1 a 3 s. A extensão vai direto
   ao alvo quando a página demora a desenhar; em site vigiado, pare e avise em vez de seguir.
 - Peça ao usuário para não passar o mouse sobre a janela do agente durante a tarefa: a extensão entende como "o usuário

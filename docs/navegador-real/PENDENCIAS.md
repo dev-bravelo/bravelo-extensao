@@ -15,6 +15,7 @@ Brave; no Windows, o Chrome for Testing 158.
 | Instalador e atualizador do canal | provados em 06/12/2026; agendamento por `launchd` não | provados em 06/12/2026 (PowerShell 5.1), com a tarefa agendada |
 | MCP `navegador-real`: tarefa inteira e casos de borda | provados em navegador isolado em 15/12/2026 | não rodou |
 | MCP: clique que a página demora a atender, clique que abre outra aba e caixa de seleção que é só desenho | provados em navegador isolado em 15/12/2026 | não rodou |
+| Janela nasce escondida e do tamanho da tela; volta a se esconder quando um clique abre outra aba | provado no Chrome do dia a dia em 15/12/2026; a tela volta em cerca de 1 s | não rodou |
 | Nome do perfil dado pelo agente | provado em navegador isolado em 15/12/2026 | não rodou |
 
 ## Falta nos dois sistemas
