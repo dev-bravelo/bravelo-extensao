@@ -491,6 +491,13 @@ perfil, conta, cliente e tela logada não entram em nenhum arquivo dele.
   repita igual: rode a captura com prazo curto (`--timeout 20s`) e, enquanto ela corre, copie o temporário quando o
   tamanho parar de mudar. **Não troque por
   clique comum na opção de download:** sem a captura ninguém cancela, e o download fica preso no Chrome do usuário.
+- **Leitura diz que uma camada cobre a página, mas a imagem mostra a página livre:** acontece com bolha de chat ou
+  assistente flutuante montada como `dialog` (no `snapshot`, `L1 modal cover=0%` e o resto "occluded, not
+  actionable"). Clique por nome e `close_popups` são recusados e `Escape` não fecha. Saída: ler o texto com
+  `browser_advanced` → `bsk_inspect` `read` (`read_fields` com `selector: "main"`), pegar links e localizadores com
+  `extract` `list` (`item_selector: "a[href]"`), abrir pelo endereço (`goto`) e, sem endereço, clicar por gesto com
+  `bsk_interact` `click` e `params.selector` do localizador. Não clique no botão do assistente para "fechar": ele abre a
+  conversa. Visto em 17/12/2026 no macOS, num painel de vendedor.
 - **Janela do agente que some sozinha:** parada por alguns minutos, a janela da tarefa fecha e a chamada seguinte diz
   que não há sessão. Abra de novo com `scripts/abrir.sh` e retome pela leitura.
 - **Windows, `bsk daemon start` com "cannot start an independent Windows daemon":** o terminal do agente roda dentro
