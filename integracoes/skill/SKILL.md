@@ -498,6 +498,11 @@ perfil, conta, cliente e tela logada não entram em nenhum arquivo dele.
   `extract` `list` (`item_selector: "a[href]"`), abrir pelo endereço (`goto`) e, sem endereço, clicar por gesto com
   `bsk_interact` `click` e `params.selector` do localizador. Não clique no botão do assistente para "fechar": ele abre a
   conversa. Visto em 17/12/2026 no macOS, num painel de vendedor.
+- **Texto longo num campo editável (`contenteditable`) entra pela metade:** o `browser_act` `fill` respondeu `ok`, mas o
+  campo ficou com só os primeiros parágrafos (271 de 1.040 caracteres, parando no fim de um parágrafo). Saída: conferir o
+  contador ou ler o campo; levar o cursor ao fim (`bsk_interact` `press` com `key: "ArrowDown"`, `modifiers: ["meta"]` no
+  Mac) e acrescentar o resto em partes com `bsk_interact` `fill` e `clear_before: false`; no fim, ler o campo
+  (`bsk_inspect` `read` com o `ref`) e comparar com o texto. Visto em 17/12/2026 no macOS, numa legenda de rede social.
 - **Janela do agente que some sozinha:** parada por alguns minutos, a janela da tarefa fecha e a chamada seguinte diz
   que não há sessão. Abra de novo com `scripts/abrir.sh` e retome pela leitura.
 - **Windows, `bsk daemon start` com "cannot start an independent Windows daemon":** o terminal do agente roda dentro
